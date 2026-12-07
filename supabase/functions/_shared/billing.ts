@@ -164,6 +164,65 @@ export function accessUntil(paidAt: Date, plan: Plan, currentUntil: Date | null,
   return new Date(end.getTime() + graceDays * 86400000);
 }
 
+// ───────────── Devoluciones y contracargos ─────────────
+
+/** Cómo terminó un cobro registrado en `web_payments`. */
+export type PaymentStatus = 'approved' | 'refunded' | 'charged_back';
+
+/** Estados de un pago de Mercado Pago que deshacen el cobro (un reembolso parcial no). */
+export function mpReversal(status: string, detail = ''): 'refunded' | 'charged_back' | null {
+  if (status === 'refunded') return 'refunded';
+  // «reimbursed»: el contracargo se resolvió a favor del comercio y la plata volvió.
+  if (status === 'charged_back') return detail === 'reimbursed' ? null : 'charged_back';
+  return null;
+}
+
+/** Un pago con contracargo que vuelve a contar: aprobado de nuevo, o contracargo ganado («reimbursed»). */
+export function mpRestored(status: string, detail = ''): boolean {
+  return status === 'approved' || (status === 'charged_back' && detail === 'reimbursed');
+}
+
+/** Tipos con que Mercado Pago avisa de un contracargo (panel nuevo y anterior). */
+export const MP_CHARGEBACK_TOPICS: readonly string[] = ['chargebacks', 'topic_chargebacks_wh'];
+
+/** NOWPayments avisa «refunded» cuando el comercio devuelve un pago cripto. */
+export function cryptoReversal(status: string): 'refunded' | null {
+  return status === 'refunded' ? 'refunded' : null;
+}
+
+/** Un cobro del registro `web_payments`, lo justo para calcular el acceso. */
+export type LedgerPayment = { paidAt: Date; plan: Plan; status: PaymentStatus };
+
+/**
+ * Hasta cuándo tiene Premium alguien, calculado desde cero con todos sus cobros
+ * vigentes (en orden de fecha, cada uno suma su período con `accessUntil`) y,
+ * si lo hay, el acceso que ya tenía antes de existir el registro (`legacyUntil`).
+ * Un cobro reembolsado o con contracargo simplemente no cuenta. Al recalcular
+ * siempre desde el registro, repetir un aviso o reintentar no suma de más.
+ * Devuelve null si nunca hubo acceso.
+ */
+export function accessFromPayments(payments: readonly LedgerPayment[], legacyUntil: Date | null = null): Date | null {
+  let until = legacyUntil;
+  const approved = payments.filter((p) => p.status === 'approved').sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
+  for (const p of approved) until = accessUntil(p.paidAt, p.plan, until);
+  return until;
+}
+
+/**
+ * Qué hay que hacer en RevenueCat para pasar del acceso que tenía (`previous`)
+ * al recalculado (`next`). RevenueCat no acorta un permiso promocional: para
+ * acortarlo se quitan todos (`revoke`) y se vuelve a dar hasta la fecha nueva si
+ * todavía queda tiempo (`grantUntil`).
+ */
+export function premiumSync(previous: Date | null, next: Date | null, now: Date): { revoke: boolean; grantUntil: Date | null } {
+  const active = next !== null && next > now ? next : null;
+  const shorter = previous !== null && (active === null || active < previous);
+  const revoke = shorter && previous! > now;
+  // Sin cambios no hace falta llamar a RevenueCat: `previous` se guarda solo después de darlo.
+  const same = !revoke && active !== null && previous !== null && active.getTime() === previous.getTime();
+  return { revoke, grantUntil: same ? null : active };
+}
+
 // ───────────── Mercado Pago ─────────────
 
 /** Suscripción sin plan asociado y con pago pendiente: el alumno paga en el link `init_point`. */

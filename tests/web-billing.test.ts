@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import {
+  accessFromPayments,
   accessUntil,
   addMonths,
   amountForCycle,
@@ -9,15 +10,20 @@ import {
   checkPromo,
   cryptoOrderId,
   cryptoPaid,
+  cryptoReversal,
   discounted,
   isOffered,
   mpManifest,
   mpPreapprovalBody,
+  mpReversal,
+  mpRestored,
+  MP_CHARGEBACK_TOPICS,
   nicePrice,
   normalizeCode,
   parseCryptoOrderId,
   parseMpReference,
   parseMpSignature,
+  premiumSync,
   promoErrors,
   safeEqualHex,
   sortDeep,
@@ -206,3 +212,56 @@ test('la web usa las mismas reglas que el servidor (site/premium/rules.js)', asy
   }
   assert.equal(web.normalizeCode(' a-b c '), server.normalizeCode(' a-b c '));
 });
+
+test('devoluciones: solo el reembolso total o el contracargo deshacen un cobro', () => {
+  assert.equal(mpReversal('refunded'), 'refunded');
+  assert.equal(mpReversal('charged_back'), 'charged_back');
+  for (const s of ['approved', 'in_mediation', 'cancelled', 'pending', '']) assert.equal(mpReversal(s), null, s);
+  // Contracargo perdido («settled») o en curso deshace; ganado («reimbursed») no, y restituye.
+  assert.equal(mpReversal('charged_back', 'settled'), 'charged_back');
+  assert.equal(mpReversal('charged_back', 'in_process'), 'charged_back');
+  assert.equal(mpReversal('charged_back', 'reimbursed'), null);
+  assert.equal(mpRestored('charged_back', 'reimbursed'), true);
+  assert.equal(mpRestored('approved'), true);
+  for (const [st, d] of [['charged_back', 'settled'], ['refunded', ''], ['pending', '']]) assert.equal(mpRestored(st, d), false, st);
+  assert.ok(MP_CHARGEBACK_TOPICS.includes('chargebacks') && MP_CHARGEBACK_TOPICS.includes('topic_chargebacks_wh'));
+  assert.equal(cryptoReversal('refunded'), 'refunded');
+  for (const s of ['finished', 'partially_paid', 'failed', 'expired']) assert.equal(cryptoReversal(s), null, s);
+});
+
+test('acceso desde el registro: cada cobro suma su período y un cobro devuelto deja de contar', () => {
+  const d = (iso: string) => new Date(iso);
+  const jan = { paidAt: d('2026-01-10T00:00:00Z'), plan: 'semestral' as const, status: 'approved' as const };
+  const jul = { paidAt: d('2026-07-10T00:00:00Z'), plan: 'semestral' as const, status: 'approved' as const };
+  assert.equal(accessFromPayments([]), null);
+  const both = accessFromPayments([jul, jan])!;
+  // El orden de llegada no importa: se ordena por fecha de pago.
+  assert.equal(both.toISOString(), accessFromPayments([jan, jul])!.toISOString());
+  assert.equal(both.toISOString(), accessUntil(jul.paidAt, 'semestral', accessUntil(jan.paidAt, 'semestral', null)).toISOString());
+  // Devolver el primero: queda solo el segundo, calculado desde su fecha.
+  assert.equal(accessFromPayments([{ ...jan, status: 'refunded' }, jul])!.toISOString(), accessUntil(jul.paidAt, 'semestral', null).toISOString());
+  assert.equal(accessFromPayments([{ ...jan, status: 'charged_back' }]), null);
+  // Fin de mes: 31 de agosto + 6 meses = 28 de febrero (más la gracia), sin perder días al recalcular.
+  const aug31 = { paidAt: d('2026-08-31T12:00:00Z'), plan: 'semestral' as const, status: 'approved' as const };
+  assert.equal(accessFromPayments([aug31])!.toISOString(), '2027-03-03T12:00:00.000Z');
+  // El acceso de antes del registro es el punto de partida.
+  const legacy = d('2027-01-01T00:00:00Z');
+  assert.equal(accessFromPayments([], legacy), legacy);
+  assert.equal(accessFromPayments([jul], legacy)!.toISOString(), accessUntil(jul.paidAt, 'semestral', legacy).toISOString());
+});
+
+test('RevenueCat: alargar se da; acortar quita y vuelve a dar; sin acceso, solo quita', () => {
+  const now = new Date('2026-12-07T00:00:00Z');
+  const later = new Date('2027-06-01T00:00:00Z');
+  const sooner = new Date('2027-01-15T00:00:00Z');
+  assert.deepEqual(premiumSync(null, later, now), { revoke: false, grantUntil: later });
+  assert.deepEqual(premiumSync(sooner, later, now), { revoke: false, grantUntil: later });
+  assert.deepEqual(premiumSync(later, sooner, now), { revoke: true, grantUntil: sooner });
+  assert.deepEqual(premiumSync(later, null, now), { revoke: true, grantUntil: null });
+  // Ya vencido: no hay nada que quitar.
+  assert.deepEqual(premiumSync(new Date('2026-11-01T00:00:00Z'), null, now), { revoke: false, grantUntil: null });
+  assert.deepEqual(premiumSync(later, new Date('2026-11-01T00:00:00Z'), now), { revoke: true, grantUntil: null });
+  // Sin cambios (un aviso repetido) no se llama a RevenueCat.
+  assert.deepEqual(premiumSync(later, new Date(later.getTime()), now), { revoke: false, grantUntil: null });
+});
+

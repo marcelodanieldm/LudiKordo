@@ -22,4 +22,4 @@ Marcelo cobra desde Argentina y quiere suscripciones en pesos para Argentina, en
 - Las claves (Mercado Pago, NOWPayments, RevenueCat secretas, Google OAuth) van como secretos de Supabase, nunca en el repo.
 - Cada app usa su propia clave secreta de RevenueCat (`REVENUECAT_SECRET_BASS|GUITAR|NYLON`): una suscripción web es para una app.
 - Pendiente de verificar con Google: que la política de pagos permita activar en la app lo comprado en la web sin enlazarlo (modelo «multiplataforma»). Pendiente con un contador: facturación local en pesos y ventas al exterior.
-- Reembolsos y contracargos de Mercado Pago y cripto se resuelven a mano por ahora (quitar el acceso desde el panel de RevenueCat).
+- Reembolsos y contracargos de Mercado Pago y cripto se aplican solos desde el 7 dic 2026: cada cobro queda en `web_payments` y el acceso se recalcula desde ese registro (ver `docs/WEB_BILLING.md`). Lo anterior al registro se resuelve a mano.

@@ -38,7 +38,7 @@ Alumno ── site/premium ── inicia sesión con Google (Supabase Auth)
 
 ## 5. Mercado Pago
 1. Tus integraciones → crear aplicación (Suscripciones). Copiar el Access Token de producción.
-2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones». Copiar la clave secreta de la firma.
+2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones», «Pagos» y «Contracargos» (con los dos últimos llegan los reembolsos y contracargos). Copiar la clave secreta de la firma.
 
 ## 6. NOWPayments
 1. Cuenta de comercio con verificación; confirmar que te acepta desde Argentina.
@@ -65,6 +65,8 @@ supabase functions deploy checkout mp-webhook crypto-webhook promo premium
 
 `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` ya existen en las funciones.
 
+**Orden al actualizar** (cuando hay una migración nueva, como la del registro `web_payments`): primero `supabase db push` y enseguida `supabase functions deploy …`. Las funciones nuevas necesitan las tablas nuevas; y un cobro que entre con las funciones viejas después de la migración no queda en el registro (habría que cargarlo a mano). Si se puede, hacerlo en un horario sin cobros.
+
 ## 9. Precios web y promos
 En el panel (`/premium/admin.html`, con una cuenta de la tabla `admins`): precios de lista de Mercado Pago (ARS) y cripto (USDC), y el seteador de promos, que muestra cómo queda el primer cobro y los datos para crear la misma promo en Paddle y en Google Play. También se puede usar la tabla `prices`: un precio por app, plan, canal y moneda (`mercadopago`/`ARS`, `crypto`/`USDC`). Los de Paddle viven en Paddle y los de Play en Play Console.
 
@@ -77,7 +79,15 @@ En el panel (`/premium/admin.html`, con una cuenta de la tabla `admins`): precio
 | Pago rechazado | Mercado Pago reintenta; los 3 días de gracia cubren el reintento | Paddle | — (prepago) |
 | Promo | primer cobro con descuento; al terminar los ciclos se vuelve al precio de lista | código en el checkout | precio con descuento |
 | Cancelación | `premium` (POST) — el acceso pagado sigue | enlace del correo de Paddle | no se renueva |
-| Reembolso | a mano: quitar el entitlement en RevenueCat | RevenueCat | a mano |
+| Reembolso o contracargo | `mp-webhook` (pago `refunded`/`charged_back`, o aviso de contracargo `chargebacks`/`topic_chargebacks_wh`): ese período deja de contar y se cancela la suscripción; si el contracargo se gana (`charged_back` con `reimbursed`, o el pago vuelve a `approved`), se restituye | RevenueCat | `crypto-webhook` (`refunded`): ese período deja de contar y un `finished` tardío no vuelve a dar acceso |
+
+Cada cobro queda en la tabla `web_payments` (una fila por pago) y el acceso se **recalcula siempre desde ese registro**: un aviso repetido o un reintento después de un error no suman de más, y un cobro devuelto simplemente deja de contar. Notas:
+- RevenueCat no acorta un permiso promocional: para acortar, el servidor quita **todos** los promocionales de `premium` y vuelve a dar hasta la fecha nueva (hay unos segundos sin Premium). Las compras de Google Play y Paddle no se tocan. Si alguna vez se regala Premium a mano desde RevenueCat, un reembolso posterior de esa persona lo quitaría: conviene darlo cargando el período en el registro.
+- Un reembolso **parcial** de Mercado Pago no recorta nada; si después se completa, el período se descuenta entero.
+- Lo que alguien tenía antes de la migración del registro queda como punto de partida (`legacy_until`) y sus reembolsos se resuelven a mano.
+- Si una devolución llega antes de que su cobro quede anotado, no se pierde: el aviso del cobro vuelve a mirar el estado del pago antes de dar acceso (y, en Mercado Pago, un cobro ya devuelto cancela la suscripción).
+- Cancelar la suscripción en Mercado Pago mira antes su estado: si ya está cancelada o terminada no hace nada, y un error 4xx queda en el log sin reintentos.
+- Dos avisos del mismo cobro al mismo tiempo suman un solo ciclo y canjean la promo una sola vez. El cambio de monto al terminar la promo se vuelve a intentar en cada aviso repetido hasta que queda bien.
 
 ## Pendientes
 - Confirmar con Google la política de pagos para el modelo multiplataforma (ADR 0011).
