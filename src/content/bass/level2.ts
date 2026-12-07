@@ -7,6 +7,8 @@
  * Todo es material original. Textos en `content.l21x…l25x` (mismo formato que el nivel 1).
  */
 import type { Beats, Card, Exercise, Figure, FigureMotion, HandFinger, Lesson, ListenExample, MotionStep, ScoreEvent } from '../types';
+import type { Checkpoint } from '../checkpoints';
+import type { DrumStyle } from '../../music/drums';
 import { midiAt, midiToFreq } from '../../music/notes';
 import { exampleBacking } from '../../music/jam';
 
@@ -545,8 +547,167 @@ const l244 = lesson('2.4.4', {
   ],
 });
 
+// ───────────── 2.5 · Tocar con batería ─────────────
+
+/** Con el bajo, a tempo y con batería en lugar del clic. */
+export const playDrums = (lessonId: string, key: string, score: ScoreEvent[], style: DrumStyle, bpm = 70, skills: Exercise['skills'] = ['rhythm', 'technique'], steps = [bpm, bpm + 10, bpm + 20]): Exercise => ({
+  id: `${lessonId}-${key}`,
+  kind: 'playAlong',
+  needsBass: true,
+  skills,
+  promptKey: k(lessonId, key),
+  notes: notesOf(score),
+  bpm,
+  tempoSteps: steps,
+  score,
+  drums: style,
+});
+
+/** Ejemplo con batería (y acordes, si se pasan). Sin dibujo si `show` es null. */
+export function withDrums(events: ScoreEvent[], style: DrumStyle, bpm = 76, chords?: string[], show: ListenExample['show'] | null = 'staff'): ListenExample {
+  const base: ListenExample = chords ? withChords(events, chords, bpm, show) : { events, bpm, ...(show ? { show } : {}) };
+  return { ...base, drums: style };
+}
+
+/** Solo batería: dos compases de silencio para el bajo (preguntas de oído). */
+const DRUMS_ONLY: ScoreEvent[] = [rest(4), rest(4)];
+
+/** Bajo con el bombo del rock: el 1, la «y» del 2 y el 3. */
+const kickLock = (s: S, fret: number): ScoreEvent[] => [n(s, fret), rest(0.5), n(s, fret, 0.5), n(s, fret, 2)];
+export const KICK_LINE: ScoreEvent[] = [...kickLock('E', 0), ...kickLock('E', 0), ...kickLock('A', 0), ...kickLock('A', 2)];
+
+/** Raíz en el 1 y el 3, espacio para la caja en el 2 y el 4. */
+const space = (s: S, fret: number): ScoreEvent[] => [n(s, fret), rest(), n(s, fret), rest()];
+export const SNARE_SPACE: ScoreEvent[] = [...space('A', 3), ...space('E', 3), ...space('A', 0), ...space('E', 1)];
+
+const ROOT_EIGHTHS: ScoreEvent[] = [...eighths('A', 3, 8), ...eighths('E', 3, 8), ...eighths('A', 0, 8), ...eighths('E', 1, 8)];
+
+const l251 = lesson('2.5.1', {
+  visuals: [null, null, null, null],
+  sounds: [withDrums(DRUMS_ONLY, 'rock', 76, undefined, null), withDrums(KICK_LINE, 'rock', 76), null, null],
+  cards: [
+    { listen: withDrums(DRUMS_ONLY, 'rock', 76, undefined, null) },
+    { listen: withDrums(KICK_LINE, 'rock', 76) },
+    { listen: withDrums([...quarters('E', 0, 4), ...kickLock('E', 0)], 'rock', 76) },
+  ],
+  exercises: [
+    quiz('2.5.1', 'q1', ['o1a', 'o1b', 'o1c'], 0, { hint: true, skills: ['rhythm'] }),
+    quiz('2.5.1', 'q2', ['o2a', 'o2b', 'o2c'], 1, { example: withDrums(DRUMS_ONLY, 'rock', 76, undefined, null), skills: ['ear', 'rhythm'] }),
+    playDrums('2.5.1', 'play', KICK_LINE, 'rock', 70),
+  ],
+});
+
+const l252 = lesson('2.5.2', {
+  visuals: [null, null, null, null],
+  sounds: [null, withDrums(SNARE_SPACE, 'pop', 80, ['C', 'G', 'Am', 'F']), null, null],
+  cards: [
+    { listen: withDrums(SNARE_SPACE, 'pop', 80, ['C', 'G', 'Am', 'F']) },
+    { listen: withDrums(TWO_FEEL, 'ballad', 72, ['C', 'G', 'Am', 'F']) },
+  ],
+  exercises: [
+    quiz('2.5.2', 'q1', ['o1a', 'o1b', 'o1c'], 1, { hint: true, skills: ['rhythm'] }),
+    playDrums('2.5.2', 'play1', SNARE_SPACE, 'pop', 76),
+    playDrums('2.5.2', 'play2', TWO_FEEL, 'ballad', 70, ['rhythm', 'theory']),
+  ],
+});
+
+const l253 = lesson('2.5.3', {
+  visuals: [null, null, null, null],
+  sounds: [null, withDrums(ROOT_EIGHTHS, 'rock', 84, ['C', 'G', 'Am', 'F']), null, null],
+  cards: [
+    { listen: withDrums(ROOT_EIGHTHS, 'rock', 84, ['C', 'G', 'Am', 'F']) },
+    { listen: withDrums(OCTAVES, 'pop', 84, ['G', 'C', 'Am', 'F']) },
+  ],
+  exercises: [
+    quiz('2.5.3', 'q1', ['o1a', 'o1b', 'o1c'], 0, { hint: true, skills: ['rhythm'] }),
+    playDrums('2.5.3', 'play1', ROOT_EIGHTHS, 'rock', 70, ['rhythm', 'technique'], [70, 80, 90, 100]),
+    playDrums('2.5.3', 'play2', OCTAVES, 'pop', 66, ['rhythm', 'technique'], [66, 76, 86]),
+  ],
+});
+
+const l254 = lesson('2.5.4', {
+  visuals: [null, null, null, null],
+  sounds: [null, withDrums(GROOVE_24, 'soul', 80, ['Am', 'Am', 'F', 'G']), null, null],
+  cards: [
+    { listen: withDrums(GROOVE_24, 'soul', 80, ['Am', 'Am', 'F', 'G']) },
+    { listen: withDrums(GROOVE_24, 'soul', 64, ['Am', 'Am', 'F', 'G']) },
+  ],
+  exercises: [
+    quiz('2.5.4', 'q1', ['o1a', 'o1b', 'o1c'], 0, { hint: true, skills: ['rhythm'] }),
+    quiz('2.5.4', 'q2', ['o2a', 'o2b', 'o2c'], 2, { skills: ['rhythm'] }),
+    playDrums('2.5.4', 'play', GROOVE_24, 'soul', 66, ['rhythm', 'technique'], [66, 76, 86]),
+  ],
+});
+
+const l255 = lesson('2.5.5', {
+  minutes: 12,
+  visuals: [null, null, null, null],
+  sounds: [null, withDrums(LINE_23, 'rock', 80, ['C', 'Am', 'F', 'G']), null, null],
+  cards: [
+    { listen: withDrums(LINE_23, 'rock', 80, ['C', 'Am', 'F', 'G']) },
+    { listen: withDrums(GROOVE_21, 'pop', 80, ['Am', 'F', 'C', 'G']) },
+  ],
+  exercises: [
+    quiz('2.5.5', 'q1', ['o1a', 'o1b', 'o1c'], 0, { hint: true, skills: ['rhythm'] }),
+    playDrums('2.5.5', 'play1', LINE_23, 'rock', 70, ['rhythm', 'theory', 'fretboard'], [70, 80, 90, 100]),
+    playDrums('2.5.5', 'play2', GROOVE_21, 'pop', 70, ['rhythm', 'technique'], [70, 80, 90, 100]),
+  ],
+});
+
+// ───────────── Checkpoint 2 · Groove con batería sin cortes ─────────────
+
+const cpk = (key: string) => `content.cp2.${key}`;
+
+export const BASS_CP2: Checkpoint = {
+  level: 2,
+  titleKey: 'content.checkpoint.2',
+  introKey: cpk('intro'),
+  mastery: 0.8,
+  parts: [
+    {
+      id: 'cp2-eighths',
+      kind: 'ear',
+      needsBass: false,
+      skills: ['ear', 'rhythm'],
+      promptKey: cpk('eighths'),
+      options: [cpk('o1a'), cpk('o1b'), cpk('o1c')],
+      correctIndex: 2,
+      example: { events: [n('A', 0), rest(0.5), n('A', 0, 0.5), rest(0.5), n('A', 0, 0.5), n('A', 0)], bpm: 72, click: true },
+    },
+    {
+      id: 'cp2-note',
+      kind: 'quiz',
+      needsBass: false,
+      skills: ['fretboard'],
+      promptKey: cpk('note'),
+      options: ['=D', '=C', '=E'],
+      correctIndex: 0,
+    },
+    {
+      id: 'cp2-fifth',
+      kind: 'quiz',
+      needsBass: false,
+      skills: ['theory'],
+      promptKey: cpk('fifth'),
+      options: ['=E', '=D', '=C'],
+      correctIndex: 0,
+    },
+    {
+      id: 'cp2-find',
+      kind: 'fretboardTap',
+      needsBass: false,
+      skills: ['fretboard'],
+      promptKey: cpk('find'),
+      sequence: [{ string: 'A', fret: 3 }, { string: 'E', fret: 3 }, { string: 'A', fret: 5 }, { string: 'E', fret: 1 }, { string: 'A', fret: 7 }, { string: 'E', fret: 8 }],
+      frets: 12,
+    },
+    { id: 'cp2-groove', kind: 'playAlong', needsBass: true, skills: ['rhythm', 'technique'], promptKey: cpk('groove'), notes: notesOf(GROOVE_21), bpm: 76, score: GROOVE_21 },
+    { id: 'cp2-drums', kind: 'playAlong', needsBass: true, skills: ['rhythm', 'theory', 'fretboard'], promptKey: cpk('drums'), notes: notesOf(LINE_23), bpm: 76, score: LINE_23, drums: 'rock' },
+  ],
+};
+
 export const BASS_LEVEL2_LESSONS: Record<string, Lesson> = Object.fromEntries(
-  [l211, l212, l213, l214, l215, l221, l222, l223, l224, l225, l231, l232, l233, l234, l235, l241, l242, l243, l244].map((l) => [l.id, l]),
+  [l211, l212, l213, l214, l215, l221, l222, l223, l224, l225, l231, l232, l233, l234, l235, l241, l242, l243, l244, l251, l252, l253, l254, l255].map((l) => [l.id, l]),
 );
 
 /** Para las pruebas: trastes de las notas naturales de las cuerdas Mi y La. */

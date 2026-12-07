@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASS_LEVEL2_LESSONS, GROOVE_21, GROOVE_24, LINE_23, NATURALS, SHAPES } from '../src/content/bass/level2';
+import { BASS_CP2, BASS_LEVEL2_LESSONS, GROOVE_21, GROOVE_24, KICK_LINE, LINE_23, NATURALS, SHAPES } from '../src/content/bass/level2';
+import { DRUM_STYLES } from '../src/music/drums';
+import { exampleSchedule } from '../src/music/examples';
+import { LISTEN_COUNT_IN } from '../src/music/listen';
 import { BASS_LEVELS } from '../src/content/curriculum';
 import { midiAt } from '../src/music/notes';
 import { isRest, scoreBarsComplete, totalBeats } from '../src/music/staff';
@@ -9,10 +12,11 @@ import type { ScoreEvent } from '../src/content/types';
 const L = BASS_LEVEL2_LESSONS;
 const NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11];
 const pc = (s: 'E' | 'A' | 'D' | 'G', f: number) => midiAt(s, f) % 12;
+const n4 = (s: 'E' | 'A' | 'D' | 'G', fret: number): ScoreEvent => ({ string: s, fret, beats: 4 });
 
 test('nivel 2 del bajo: los módulos escritos tienen todas sus lecciones', () => {
   const level = BASS_LEVELS.find((l) => l.id === 2)!;
-  for (const id of ['2.1', '2.2', '2.3', '2.4']) {
+  for (const id of ['2.1', '2.2', '2.3', '2.4', '2.5']) {
     const mod = level.modules.find((m) => m.id === id)!;
     for (let i = 1; i <= mod.lessonCount; i++) assert.ok(L[`${id}.${i}`], `${id}.${i}`);
   }
@@ -142,4 +146,41 @@ test('2.4: notas cortas = corchea + silencio, y el groove cae en raíces', () =>
 
 test('nivel 2: ninguna pregunta de oído muestra la partitura', () => {
   for (const lesson of Object.values(L)) for (const e of lesson.exercises) if (e.kind === 'ear') assert.ok(!e.example?.show, e.id);
+});
+
+test('2.5: el bajo cae con el bombo, los ejercicios llevan batería y los ejemplos la programan', () => {
+  // Bombo del rock en pulsos: 0, 1,5 y 2 (pasos de semicorchea / 4).
+  const kicks = DRUM_STYLES.rock.kick.map((st) => st / 4);
+  let at = 0;
+  for (const e of KICK_LINE) {
+    if (!isRest(e)) assert.ok(kicks.includes(at % 4), `nota fuera del bombo en el pulso ${at % 4}`);
+    at += e.beats;
+  }
+  assert.equal(at, 16);
+  for (const id of ['2.5.1', '2.5.2', '2.5.3', '2.5.4', '2.5.5']) {
+    for (const e of L[id].exercises) if (e.kind === 'playAlong') assert.ok(e.drums && e.bpm !== null && e.score && scoreBarsComplete(e.score), e.id);
+    for (const c of L[id].cards) assert.ok(c.listen?.drums, `${id}: ${c.titleKey} sin batería`);
+  }
+  // Un ejemplo con batería y clic: los golpes empiezan después de la cuenta y cubren todos los compases.
+  const ex = { ...L['2.5.1'].cards[1].listen!, click: true };
+  const sched = exampleSchedule(ex);
+  const beatSec = 60 / ex.bpm;
+  assert.ok(sched.drums.length > 0);
+  assert.ok(Math.min(...sched.drums.map((d) => d.startSec)) >= LISTEN_COUNT_IN * beatSec - 1e-9);
+  assert.ok(Math.max(...sched.drums.map((d) => d.startSec)) >= (LISTEN_COUNT_IN + 12) * beatSec);
+  // Sin batería, el ejemplo no programa golpes.
+  assert.deepEqual(exampleSchedule({ events: [n4('E', 0)], bpm: 60 }).drums, []);
+});
+
+test('checkpoint 2: groove a tempo y línea con batería, con textos en los 3 idiomas', async () => {
+  const { CHECKPOINTS } = await import('../src/content/checkpoints');
+  assert.equal(CHECKPOINTS[2], BASS_CP2);
+  const ids = BASS_CP2.parts.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const drums = BASS_CP2.parts.find((p) => p.id === 'cp2-drums');
+  assert.ok(drums && drums.kind === 'playAlong' && drums.drums === 'rock' && drums.bpm === 76);
+  const note = BASS_CP2.parts.find((p) => p.id === 'cp2-note');
+  assert.ok(note && note.kind === 'quiz' && note.options[note.correctIndex] === '=D' && pc('A', 5) === 2);
+  const fifth = BASS_CP2.parts.find((p) => p.id === 'cp2-fifth');
+  assert.ok(fifth && fifth.kind === 'quiz' && fifth.options[fifth.correctIndex] === '=E');
 });

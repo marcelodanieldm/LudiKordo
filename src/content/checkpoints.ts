@@ -11,6 +11,7 @@ import { GUITAR_CP2 } from './guitar/level2';
 import { GUITAR_CP3 } from './guitar/level3';
 import { GUITAR_CP4 } from './guitar/level4';
 import { NYLON_CP1 } from './nylon/level1';
+import { BASS_CP2 } from './bass/level2';
 import { NYLON_CP2 } from './nylon/level2';
 import { NYLON_CP3 } from './nylon/level3';
 import { NYLON_CP4 } from './nylon/level4';
@@ -102,7 +103,7 @@ const cp1: Checkpoint = {
 /** La criolla suma sus checkpoints nivel por nivel (ADR 0010); sin checkpoint, el nivel se completa con sus lecciones. */
 export const CHECKPOINTS: Record<number, Checkpoint> = IS_NYLON
   ? { [NYLON_CP1.level]: NYLON_CP1, [NYLON_CP2.level]: NYLON_CP2, [NYLON_CP3.level]: NYLON_CP3, [NYLON_CP4.level]: NYLON_CP4, [NYLON_CP5.level]: NYLON_CP5 }
-  : IS_GUITAR ? { [GUITAR_CP1.level]: GUITAR_CP1, [GUITAR_CP2.level]: GUITAR_CP2, [GUITAR_CP3.level]: GUITAR_CP3, [GUITAR_CP4.level]: GUITAR_CP4 } : { [cp1.level]: cp1 };
+  : IS_GUITAR ? { [GUITAR_CP1.level]: GUITAR_CP1, [GUITAR_CP2.level]: GUITAR_CP2, [GUITAR_CP3.level]: GUITAR_CP3, [GUITAR_CP4.level]: GUITAR_CP4 } : { [cp1.level]: cp1, [BASS_CP2.level]: BASS_CP2 };
 
 export function getCheckpoint(level: number): Checkpoint | undefined {
   return CHECKPOINTS[level];
