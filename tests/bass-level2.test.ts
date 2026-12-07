@@ -74,7 +74,7 @@ test('2.2: notas naturales, sostenidos y la misma nota en dos cuerdas', () => {
   // 2.2.4: cada par suena igual (Mi traste n + 5 = La traste n).
   const play = L['2.2.4'].exercises.find((e) => e.id === '2.2.4-play');
   if (!play || play.kind !== 'playAlong') throw new Error('2.2.4-play');
-  const pairs: { string: 'E' | 'A' | 'D' | 'G'; fret: number }[] = play.notes;
+  const pairs: { string: Parameters<typeof midiAt>[0]; fret: number }[] = play.notes;
   for (let i = 0; i < pairs.length; i += 2) {
     const a = pairs[i];
     const b = pairs[i + 1];
