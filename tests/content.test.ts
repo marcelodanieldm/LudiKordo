@@ -5,7 +5,7 @@ import es from '../src/i18n/locales/es.json';
 import pt from '../src/i18n/locales/pt.json';
 import { LESSONS } from '../src/content/lessons';
 import { LEVELS } from '../src/content/curriculum';
-import { midiToFreq, type StringId } from '../src/music/notes';
+import { midiAt, midiToFreq, type StringId } from '../src/music/notes';
 
 type Tree = { [k: string]: string | Tree };
 
@@ -352,4 +352,29 @@ test('módulo 2.1: corcheas y silencios en compases completos, a 80 bpm o menos'
   assert.equal(beats, 32);
   assert.deepEqual([...new Set(GROOVE_2_CHORDS)].sort(), ['A', 'D', 'E']);
   for (const e of KORDI_GROOVE_2) if (!isRest(e)) assert.equal(e.fret, 0);
+});
+
+test('módulo 2.2: notas naturales de las cuerdas Mi y La en su traste', async () => {
+  const { lessonIdsOf } = await import('../src/content/curriculum');
+  const { NATURALS_E, NATURALS_A, ROOTS_POP } = await import('../src/content/lessons22');
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const name = (p: { string: StringId; fret: number }) => NAMES[midiAt(p.string, p.fret) % 12];
+  assert.deepEqual(NATURALS_E.map(name), ['E', 'F', 'G', 'A', 'B', 'C', 'D', 'E']);
+  assert.deepEqual(NATURALS_A.map(name), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'A']);
+  // La octava: el traste 12 suena una octava arriba de la cuerda al aire.
+  assert.equal(midiAt('E', 12) - midiAt('E', 0), 12);
+  assert.deepEqual(Object.entries(ROOTS_POP).map(([chord, p]) => [chord, name(p)]), [['C', 'C'], ['G', 'G'], ['Am', 'A'], ['F', 'F']]);
+  const mod = LEVELS[1].modules.find((m) => m.id === '2.2')!;
+  for (const id of lessonIdsOf(mod)) {
+    const lesson = LESSONS[id];
+    assert.ok(lesson, `falta la lección ${id}`);
+    // Solo las cuerdas Mi y La, y solo notas naturales.
+    for (const ex of lesson.exercises) {
+      const ps = 'notes' in ex ? ex.notes : 'sequence' in ex ? ex.sequence : [];
+      for (const p of ps) {
+        assert.ok(p.string === 'E' || p.string === 'A', `${ex.id}: cuerda ${p.string}`);
+        assert.ok(!name(p).includes('#'), `${ex.id}: ${name(p)} no es natural`);
+      }
+    }
+  }
 });
