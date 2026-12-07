@@ -4,7 +4,7 @@
  * Este archivo queda fuera del chequeo de tipos del repo (usa Deno).
  */
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { accessAfterReversal, accessUntil, ENTITLEMENT_ID, type App, type Plan } from './billing.ts';
+import { accessFromPayments, ENTITLEMENT_ID, premiumSync, type App, type LedgerPayment, type PaymentStatus, type Plan } from './billing.ts';
 
 export function env(name: string): string {
   const v = Deno.env.get(name);
@@ -65,16 +65,44 @@ export async function revokePremium(app: App, userId: string): Promise<void> {
 }
 
 /**
- * Registra un pago: lo anota en `web_payments` (una sola vez por pago, aunque el
- * aviso llegue repetido), extiende el acceso de esa persona en esa app, lo
- * guarda y se lo pasa a RevenueCat. Devuelve la nueva fecha, o null si ese pago
- * ya estaba registrado.
+ * Recalcula el acceso de una persona en una app desde el registro de cobros
+ * (`accessFromPayments`), lo guarda en `premium_access` y deja RevenueCat igual.
+ * Es idempotente: se puede llamar de nuevo después de un error o de un aviso
+ * repetido, y dos llamadas juntas terminan en el mismo resultado.
+ */
+export async function syncAccess(db: SupabaseClient, app: App, userId: string, now: Date): Promise<Date | null> {
+  const [{ data: rows, error: e1 }, { data: access, error: e2 }] = await Promise.all([
+    db.from('web_payments').select('paid_at, plan, status').eq('user_id', userId).eq('app', app),
+    db.from('premium_access').select('access_until, legacy_until').eq('user_id', userId).eq('app', app).maybeSingle(),
+  ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+  const payments: LedgerPayment[] = (rows ?? []).map((r) => ({ paidAt: new Date(r.paid_at), plan: r.plan as Plan, status: r.status as PaymentStatus }));
+  const legacy = access?.legacy_until ? new Date(access.legacy_until) : null;
+  const next = accessFromPayments(payments, legacy);
+  const previous = access?.access_until ? new Date(access.access_until) : null;
+  const action = premiumSync(previous, next, now);
+  if (action.revoke) await revokePremium(app, userId);
+  if (action.grantUntil) await grantPremium(app, userId, action.grantUntil);
+  // Se guarda al final: si RevenueCat falla, el reintento vuelve a ver la diferencia.
+  const { error } = await db
+    .from('premium_access')
+    .upsert({ user_id: userId, app, access_until: (next ?? now).toISOString(), legacy_until: legacy?.toISOString() ?? null, updated_at: now.toISOString() });
+  if (error) throw error;
+  return next;
+}
+
+/**
+ * Registra un cobro aprobado en `web_payments` (una sola vez por pago, aunque el
+ * aviso llegue repetido) y sincroniza el acceso. `duplicate` indica que el cobro
+ * ya estaba anotado: la suscripción no se vuelve a actualizar, pero el acceso se
+ * sincroniza igual por si el intento anterior se cortó a mitad de camino.
  */
 export async function recordPayment(
   db: SupabaseClient,
   a: { app: App; plan: Plan; userId: string; paidAt: Date; channel: 'mercadopago' | 'crypto'; paymentId: string; subscriptionId: string; amount: number | null; currency: string },
-): Promise<Date | null> {
-  const { data: inserted, error: ledgerError } = await db
+): Promise<{ until: Date | null; duplicate: boolean }> {
+  const { data: inserted, error } = await db
     .from('web_payments')
     .upsert(
       {
@@ -91,17 +119,70 @@ export async function recordPayment(
       { onConflict: 'channel,payment_id', ignoreDuplicates: true },
     )
     .select('payment_id');
-  if (ledgerError) throw ledgerError;
-  if (!inserted || inserted.length === 0) return null;
-  const { data } = await db.from('premium_access').select('access_until').eq('user_id', a.userId).eq('app', a.app).maybeSingle();
-  const current = data?.access_until ? new Date(data.access_until) : null;
-  const until = accessUntil(a.paidAt, a.plan, current);
-  const { error } = await db
-    .from('premium_access')
-    .upsert({ user_id: a.userId, app: a.app, access_until: until.toISOString(), updated_at: new Date().toISOString() });
   if (error) throw error;
-  await grantPremium(a.app, a.userId, until);
-  return until;
+  const until = await syncAccess(db, a.app, a.userId, new Date());
+  return { until, duplicate: !inserted || inserted.length === 0 };
+}
+
+/** Busca un cobro del registro. */
+async function ledgerRow(db: SupabaseClient, channel: string, paymentId: string) {
+  const { data, error } = await db.from('web_payments').select('*').eq('channel', channel).eq('payment_id', paymentId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Deshace un cobro devuelto (reembolso o contracargo): lo marca en
+ * `web_payments` y sincroniza el acceso (deja de contar ese período). En Mercado
+ * Pago además cancela la suscripción, para que no se vuelva a cobrar. Se puede
+ * repetir sin efecto: si ya estaba marcado, solo vuelve a sincronizar.
+ */
+export async function reversePayment(
+  db: SupabaseClient,
+  a: { channel: 'mercadopago' | 'crypto'; paymentId: string; kind: 'refunded' | 'charged_back'; now: Date },
+): Promise<{ found: boolean; until: Date | null }> {
+  const pay = await ledgerRow(db, a.channel, a.paymentId);
+  // Un cobro anterior al registro (o desconocido) no se puede deshacer solo: se resuelve a mano.
+  if (!pay) return { found: false, until: null };
+  if (pay.status === 'approved') {
+    const { error } = await db
+      .from('web_payments')
+      .update({ status: a.kind, reversed_at: a.now.toISOString() })
+      .eq('channel', a.channel)
+      .eq('payment_id', a.paymentId)
+      .eq('status', 'approved');
+    if (error) throw error;
+  }
+  const until = await syncAccess(db, pay.app as App, pay.user_id, a.now);
+  if (pay.subscription_id) {
+    const { data: sub, error } = await db.from('web_subscriptions').select('id, external_id, status').eq('id', pay.subscription_id).maybeSingle();
+    if (error) throw error;
+    if (sub) {
+      if (a.channel === 'mercadopago' && sub.status !== 'cancelled') {
+        await mp(`/preapproval/${sub.external_id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
+      }
+      const status = a.channel === 'mercadopago' ? 'cancelled' : a.kind;
+      const { error: e2 } = await db
+        .from('web_subscriptions')
+        .update({ status, access_until: (until ?? a.now).toISOString(), updated_at: a.now.toISOString() })
+        .eq('id', sub.id);
+      if (e2) throw e2;
+    }
+  }
+  return { found: true, until };
+}
+
+/**
+ * Un cobro con contracargo que el comercio ganó (Mercado Pago lo vuelve a dar por
+ * aprobado): vuelve a contar y se restituye el acceso.
+ */
+export async function restorePayment(db: SupabaseClient, a: { channel: 'mercadopago' | 'crypto'; paymentId: string; now: Date }): Promise<boolean> {
+  const pay = await ledgerRow(db, a.channel, a.paymentId);
+  if (!pay || pay.status !== 'charged_back') return false;
+  const { error } = await db.from('web_payments').update({ status: 'approved', reversed_at: null }).eq('channel', a.channel).eq('payment_id', a.paymentId);
+  if (error) throw error;
+  await syncAccess(db, pay.app as App, pay.user_id, a.now);
+  return true;
 }
 
 export async function loadPromo(db: SupabaseClient, code: string) {
@@ -143,46 +224,4 @@ export async function mp(path: string, init: RequestInit = {}): Promise<Record<s
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Mercado Pago ${res.status}: ${JSON.stringify(body)}`);
   return body as Record<string, unknown>;
-}
-
-/**
- * Deshace un pago devuelto (reembolso o contracargo): lo marca en
- * `web_payments`, resta sus meses del acceso y actualiza RevenueCat (quita los
- * permisos promocionales y, si queda acceso pagado, lo vuelve a dar hasta la
- * nueva fecha). Un contracargo de Mercado Pago además cancela la suscripción,
- * para que no se vuelva a cobrar a esa tarjeta. Idempotente.
- */
-export async function reversePayment(
-  db: SupabaseClient,
-  a: { channel: 'mercadopago' | 'crypto'; paymentId: string; kind: 'refunded' | 'charged_back'; now: Date },
-): Promise<{ reversed: boolean; until: Date | null }> {
-  const { data: rows, error } = await db
-    .from('web_payments')
-    .update({ status: a.kind, reversed_at: a.now.toISOString() })
-    .eq('channel', a.channel)
-    .eq('payment_id', a.paymentId)
-    .eq('status', 'approved')
-    .select('*');
-  if (error) throw error;
-  const pay = rows?.[0];
-  if (!pay) return { reversed: false, until: null };
-
-  const { data: access } = await db.from('premium_access').select('access_until').eq('user_id', pay.user_id).eq('app', pay.app).maybeSingle();
-  const current = access?.access_until ? new Date(access.access_until) : a.now;
-  const until = accessAfterReversal(current, pay.plan as Plan, a.now);
-  await db
-    .from('premium_access')
-    .upsert({ user_id: pay.user_id, app: pay.app, access_until: (until ?? a.now).toISOString(), updated_at: a.now.toISOString() });
-  await revokePremium(pay.app as App, pay.user_id);
-  if (until) await grantPremium(pay.app as App, pay.user_id, until);
-
-  const { data: sub } = await db.from('web_subscriptions').select('id, external_id').eq('id', pay.subscription_id).maybeSingle();
-  if (sub) {
-    const status = a.channel === 'mercadopago' && a.kind === 'charged_back' ? 'cancelled' : a.kind;
-    await db.from('web_subscriptions').update({ status, access_until: until?.toISOString() ?? a.now.toISOString(), updated_at: a.now.toISOString() }).eq('id', sub.id);
-    if (a.channel === 'mercadopago' && a.kind === 'charged_back') {
-      await mp(`/preapproval/${sub.external_id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
-    }
-  }
-  return { reversed: true, until };
 }

@@ -19,3 +19,10 @@ create index on public.web_payments (user_id);
 alter table public.web_payments enable row level security;
 create policy "cada uno ve sus pagos" on public.web_payments for select using (user_id = auth.uid());
 create policy "admins ven todos los pagos" on public.web_payments for select using (public.is_admin());
+create index on public.web_payments (subscription_id);
+
+-- El acceso se recalcula desde web_payments. Lo que alguien ya tenía antes de
+-- este registro queda como punto de partida (legacy_until): no se pierde, pero
+-- tampoco se puede deshacer solo (esos reembolsos se resuelven a mano).
+alter table public.premium_access add column legacy_until timestamptz;
+update public.premium_access set legacy_until = access_until;

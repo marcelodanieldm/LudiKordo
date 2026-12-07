@@ -38,7 +38,7 @@ Alumno ── site/premium ── inicia sesión con Google (Supabase Auth)
 
 ## 5. Mercado Pago
 1. Tus integraciones → crear aplicación (Suscripciones). Copiar el Access Token de producción.
-2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones» y «Pagos» (con «Pagos» llegan los reembolsos y contracargos). Copiar la clave secreta de la firma.
+2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones», «Pagos» y «Contracargos» (con los dos últimos llegan los reembolsos y contracargos). Copiar la clave secreta de la firma.
 
 ## 6. NOWPayments
 1. Cuenta de comercio con verificación; confirmar que te acepta desde Argentina.
@@ -77,9 +77,12 @@ En el panel (`/premium/admin.html`, con una cuenta de la tabla `admins`): precio
 | Pago rechazado | Mercado Pago reintenta; los 3 días de gracia cubren el reintento | Paddle | — (prepago) |
 | Promo | primer cobro con descuento; al terminar los ciclos se vuelve al precio de lista | código en el checkout | precio con descuento |
 | Cancelación | `premium` (POST) — el acceso pagado sigue | enlace del correo de Paddle | no se renueva |
-| Reembolso o contracargo | `mp-webhook` (pago `refunded`/`charged_back`) resta los meses de ese pago; un contracargo además cancela la suscripción | RevenueCat | `crypto-webhook` (`refunded`) resta los meses |
+| Reembolso o contracargo | `mp-webhook` (pago `refunded`/`charged_back`, o aviso de contracargo): ese período deja de contar y se cancela la suscripción; si el contracargo se gana, se restituye | RevenueCat | `crypto-webhook` (`refunded`): ese período deja de contar |
 
-Cada cobro queda en la tabla `web_payments` (una fila por pago): así un aviso repetido no suma dos veces y una devolución sabe qué meses restar. Para acortar el acceso, el servidor quita los permisos promocionales en RevenueCat y, si queda tiempo pagado, lo vuelve a dar hasta la nueva fecha.
+Cada cobro queda en la tabla `web_payments` (una fila por pago) y el acceso se **recalcula siempre desde ese registro**: un aviso repetido o un reintento después de un error no suman de más, y un cobro devuelto simplemente deja de contar. Notas:
+- RevenueCat no acorta un permiso promocional: para acortar, el servidor quita **todos** los promocionales de `premium` y vuelve a dar hasta la fecha nueva (hay unos segundos sin Premium). Las compras de Google Play y Paddle no se tocan. Si alguna vez se regala Premium a mano desde RevenueCat, un reembolso posterior de esa persona lo quitaría: conviene darlo cargando el período en el registro.
+- Un reembolso **parcial** de Mercado Pago no recorta nada; si después se completa, el período se descuenta entero.
+- Lo que alguien tenía antes de la migración del registro queda como punto de partida (`legacy_until`) y sus reembolsos se resuelven a mano.
 
 ## Pendientes
 - Confirmar con Google la política de pagos para el modelo multiplataforma (ADR 0011).

@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
   const status = String(body.payment_status ?? '');
   const reversal = cryptoReversal(status);
   if (reversal) {
-    const result = await reversePayment(db, { channel: 'crypto', paymentId: String(body.payment_id ?? ''), kind: reversal, now: new Date() });
+    const result = await reversePayment(db, { channel: 'crypto', paymentId: String(body.payment_id ?? orderId), kind: reversal, now: new Date() });
     return json({ ok: true, ...result, until: result.until?.toISOString() ?? null });
   }
   if (!cryptoPaid(status)) {
@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
   // NOWPayments reintenta los avisos: un pedido se paga una sola vez.
   if (sub.status === 'paid') return json({ ok: true, duplicate: true });
 
-  const until = await recordPayment(db, {
+  const { until } = await recordPayment(db, {
     app: order.app,
     plan: order.plan,
     userId: order.userId,
@@ -45,17 +45,16 @@ Deno.serve(async (req) => {
     amount: Number(body.price_amount ?? NaN) || null,
     currency: sub.currency,
   });
-  if (!until) return json({ ok: true, duplicate: true });
   await db
     .from('web_subscriptions')
     .update({
       status: 'paid',
       cycles_paid: 1,
       last_payment_id: String(body.payment_id ?? ''),
-      access_until: until.toISOString(),
+      access_until: until?.toISOString() ?? null,
       updated_at: new Date().toISOString(),
     })
     .eq('id', sub.id);
   if (sub.promo_code) await db.rpc('redeem_promo', { p_code: sub.promo_code });
-  return json({ ok: true, until: until.toISOString() });
+  return json({ ok: true, until: until?.toISOString() ?? null });
 });

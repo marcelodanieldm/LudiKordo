@@ -179,17 +179,34 @@ export function cryptoReversal(status: string): 'refunded' | null {
   return status === 'refunded' ? 'refunded' : null;
 }
 
+/** Un cobro del registro `web_payments`, lo justo para calcular el acceso. */
+export type LedgerPayment = { paidAt: Date; plan: Plan; status: PaymentStatus };
+
 /**
- * Acceso después de devolver un pago: se resta exactamente lo que ese pago había
- * sumado en `accessUntil` (sus meses y sus días de gracia). Si no queda acceso,
- * devuelve null. RevenueCat no acorta un permiso promocional: el servidor quita
- * todos y, si queda tiempo, vuelve a dar hasta la fecha nueva. (Con fines de mes,
- * restar meses puede dejar hasta 3 días menos que antes del pago: a favor de no
- * regalar acceso.)
+ * Hasta cuándo tiene Premium alguien, calculado desde cero con todos sus cobros
+ * vigentes (en orden de fecha, cada uno suma su período con `accessUntil`) y,
+ * si lo hay, el acceso que ya tenía antes de existir el registro (`legacyUntil`).
+ * Un cobro reembolsado o con contracargo simplemente no cuenta. Al recalcular
+ * siempre desde el registro, repetir un aviso o reintentar no suma de más.
+ * Devuelve null si nunca hubo acceso.
  */
-export function accessAfterReversal(currentUntil: Date, plan: Plan, now: Date, graceDays = GRACE_DAYS): Date | null {
-  const until = addMonths(new Date(currentUntil.getTime() - graceDays * 86400000), -PLAN_MONTHS[plan]);
-  return until > now ? until : null;
+export function accessFromPayments(payments: readonly LedgerPayment[], legacyUntil: Date | null = null): Date | null {
+  let until = legacyUntil;
+  const approved = payments.filter((p) => p.status === 'approved').sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
+  for (const p of approved) until = accessUntil(p.paidAt, p.plan, until);
+  return until;
+}
+
+/**
+ * Qué hay que hacer en RevenueCat para pasar del acceso que tenía (`previous`)
+ * al recalculado (`next`). RevenueCat no acorta un permiso promocional: para
+ * acortarlo se quitan todos (`revoke`) y se vuelve a dar hasta la fecha nueva si
+ * todavía queda tiempo (`grantUntil`).
+ */
+export function premiumSync(previous: Date | null, next: Date | null, now: Date): { revoke: boolean; grantUntil: Date | null } {
+  const active = next !== null && next > now ? next : null;
+  const shorter = previous !== null && (active === null || active < previous);
+  return { revoke: shorter && previous! > now, grantUntil: active };
 }
 
 // ───────────── Mercado Pago ─────────────
