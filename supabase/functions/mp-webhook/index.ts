@@ -6,10 +6,13 @@
  * - payment: cambió un pago. Si se reembolsó o tuvo un contracargo, deja de contar
  *   (el acceso se recalcula sin ese período) y la suscripción se cancela; si un
  *   contracargo se ganó y el pago vuelve a «approved», se restituye.
- * - chargebacks: aviso propio de contracargos; se deshacen sus pagos.
+ * - chargebacks (o topic_chargebacks_wh): aviso propio de contracargos; se deshacen
+ *   sus pagos, o se restituyen si el contracargo se ganó («reimbursed»).
+ * Una devolución de un cobro reciente que todavía no está anotado responde 503,
+ * así Mercado Pago la reintenta después de que llegue el aviso del cobro.
  * Se publica sin verificación de JWT (supabase/config.toml): la firma x-signature la reemplaza.
  */
-import { amountForCycle, mpReversal, parseMpReference, verifyMpSignature, type Currency } from '../_shared/billing.ts';
+import { amountForCycle, MP_CHARGEBACK_TOPICS, mpReversal, mpRestored, parseMpReference, retryUnknownReversal, verifyMpSignature, type Currency } from '../_shared/billing.ts';
 import { admin, env, json, loadPromo, mp, recordPayment, restorePayment, reversePayment } from '../_shared/server.ts';
 
 Deno.serve(async (req) => {
@@ -32,11 +35,12 @@ Deno.serve(async (req) => {
 
   if (type === 'subscription_preapproval') {
     const pre = await mp(`/preapproval/${dataId}`);
-    await db
+    const { error } = await db
       .from('web_subscriptions')
       .update({ status: String(pre.status), updated_at: new Date().toISOString() })
       .eq('channel', 'mercadopago')
       .eq('external_id', String(pre.id));
+    if (error) throw error;
     // Al cancelar no se quita nada: el acceso ya pagado dura hasta su fecha.
     return json({ ok: true });
   }
@@ -61,29 +65,36 @@ Deno.serve(async (req) => {
     if (!ref || ref.userId !== sub.user_id) return json({ error: 'reference' }, 409);
 
     // Si el cobro ya estaba anotado (un intento anterior se cortó), recordPayment solo
-    // vuelve a sincronizar el acceso; la suscripción se actualiza igual (la cuida last_payment_id).
+    // vuelve a sincronizar el acceso.
+    const paymentId = String(payment.id);
     const { until } = await recordPayment(db, {
       app: ref.app,
       plan: ref.plan,
       userId: ref.userId,
       paidAt: new Date(),
       channel: 'mercadopago',
-      paymentId: String(payment.id),
+      paymentId,
       subscriptionId: sub.id,
       amount: Number((ap as { transaction_amount?: number }).transaction_amount ?? NaN) || null,
       currency: sub.currency,
     });
+    // La suscripción se actualiza una sola vez por cobro, aunque lleguen dos avisos
+    // a la vez: solo el que cambia last_payment_id sigue (ciclos, promo, monto).
     const cycles = sub.cycles_paid + 1;
-    await db
+    const { data: claimed, error } = await db
       .from('web_subscriptions')
       .update({
         status: 'authorized',
         cycles_paid: cycles,
-        last_payment_id: String(payment.id),
+        last_payment_id: paymentId,
         access_until: until?.toISOString() ?? null,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', sub.id);
+      .eq('id', sub.id)
+      .eq('cycles_paid', sub.cycles_paid)
+      .select('id');
+    if (error) throw error;
+    if (!claimed || claimed.length === 0) return json({ ok: true, duplicate: true, until: until?.toISOString() ?? null });
 
     if (sub.promo_code) {
       if (cycles === 1) await db.rpc('redeem_promo', { p_code: sub.promo_code });
@@ -100,28 +111,35 @@ Deno.serve(async (req) => {
   if (type === 'payment') {
     // Un cobro de la suscripción que después se reembolsó o tuvo contracargo.
     const payment = await mp(`/v1/payments/${dataId}`);
-    const paymentId = String(payment.id ?? dataId);
-    const kind = mpReversal(String(payment.status ?? ''));
-    if (!kind) {
-      // Un contracargo que se ganó: el pago vuelve a estar aprobado y el acceso se restituye.
-      const restored = payment.status === 'approved' ? await restorePayment(db, { channel: 'mercadopago', paymentId, now: new Date() }) : false;
-      return json({ ok: true, status: payment.status ?? null, restored });
-    }
-    const result = await reversePayment(db, { channel: 'mercadopago', paymentId, kind, now: new Date() });
-    return json({ ok: true, ...result, until: result.until?.toISOString() ?? null });
+    const result = await settle(db, payment, String(payment.id ?? dataId));
+    return result.retry ? json({ error: 'payment_not_recorded_yet' }, 503) : json({ ok: true, ...result });
   }
 
-  if (type === 'chargebacks') {
+  if (type && MP_CHARGEBACK_TOPICS.includes(type)) {
     // Aviso propio de contracargos: trae el id del contracargo, no el del pago.
     const cb = await mp(`/v1/chargebacks/${dataId}`);
     const ids = Array.isArray(cb.payments) ? (cb.payments as unknown[]).map((p) => String(typeof p === 'object' && p !== null ? (p as { id?: unknown }).id : p)) : [];
     const results = [];
-    for (const id of ids) {
-      const payment = await mp(`/v1/payments/${id}`);
-      if (payment.status === 'charged_back') results.push(await reversePayment(db, { channel: 'mercadopago', paymentId: id, kind: 'charged_back', now: new Date() }));
-    }
-    return json({ ok: true, payments: ids.length, reversed: results.filter((r) => r.found).length });
+    for (const id of ids) results.push(await settle(db, await mp(`/v1/payments/${id}`), id));
+    if (results.some((r) => r.retry)) return json({ error: 'payment_not_recorded_yet' }, 503);
+    return json({ ok: true, payments: ids.length, results });
   }
 
   return json({ ignored: type ?? null });
 });
+
+/** Aplica el estado actual de un pago de Mercado Pago al registro: lo deshace, lo restituye o no hace nada. */
+async function settle(db: ReturnType<typeof admin>, payment: Record<string, unknown>, paymentId: string) {
+  const status = String(payment.status ?? '');
+  const detail = String(payment.status_detail ?? '');
+  const kind = mpReversal(status, detail);
+  if (!kind) {
+    const restored = mpRestored(status, detail) ? await restorePayment(db, { channel: 'mercadopago', paymentId, now: new Date() }) : false;
+    return { paymentId, status, restored, retry: false };
+  }
+  const now = new Date();
+  const result = await reversePayment(db, { channel: 'mercadopago', paymentId, kind, now });
+  const created = payment.date_created ? new Date(String(payment.date_created)) : null;
+  const retry = !result.found && retryUnknownReversal(created, now);
+  return { paymentId, status, found: result.found, retry, until: result.until?.toISOString() ?? null };
+}

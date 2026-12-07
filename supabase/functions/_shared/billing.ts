@@ -170,8 +170,30 @@ export function accessUntil(paidAt: Date, plan: Plan, currentUntil: Date | null,
 export type PaymentStatus = 'approved' | 'refunded' | 'charged_back';
 
 /** Estados de un pago de Mercado Pago que deshacen el cobro (un reembolso parcial no). */
-export function mpReversal(status: string): 'refunded' | 'charged_back' | null {
-  return status === 'refunded' || status === 'charged_back' ? status : null;
+export function mpReversal(status: string, detail = ''): 'refunded' | 'charged_back' | null {
+  if (status === 'refunded') return 'refunded';
+  // «reimbursed»: el contracargo se resolvió a favor del comercio y la plata volvió.
+  if (status === 'charged_back') return detail === 'reimbursed' ? null : 'charged_back';
+  return null;
+}
+
+/** Un pago con contracargo que vuelve a contar: aprobado de nuevo, o contracargo ganado («reimbursed»). */
+export function mpRestored(status: string, detail = ''): boolean {
+  return status === 'approved' || (status === 'charged_back' && detail === 'reimbursed');
+}
+
+/** Tipos con que Mercado Pago avisa de un contracargo (panel nuevo y anterior). */
+export const MP_CHARGEBACK_TOPICS: readonly string[] = ['chargebacks', 'topic_chargebacks_wh'];
+
+/**
+ * Una devolución de un cobro que todavía no está en el registro: si el cobro es
+ * reciente, puede que su aviso de pago no haya llegado; se pide reintento (5xx)
+ * para no perder la devolución. Si es viejo, es anterior al registro y se resuelve a mano.
+ */
+export const UNKNOWN_REVERSAL_RETRY_MS = 3 * 24 * 60 * 60 * 1000;
+export function retryUnknownReversal(paymentCreatedAt: Date | null, now: Date): boolean {
+  if (!paymentCreatedAt || Number.isNaN(paymentCreatedAt.getTime())) return false;
+  return now.getTime() - paymentCreatedAt.getTime() < UNKNOWN_REVERSAL_RETRY_MS;
 }
 
 /** NOWPayments avisa «refunded» cuando el comercio devuelve un pago cripto. */
@@ -206,7 +228,10 @@ export function accessFromPayments(payments: readonly LedgerPayment[], legacyUnt
 export function premiumSync(previous: Date | null, next: Date | null, now: Date): { revoke: boolean; grantUntil: Date | null } {
   const active = next !== null && next > now ? next : null;
   const shorter = previous !== null && (active === null || active < previous);
-  return { revoke: shorter && previous! > now, grantUntil: active };
+  const revoke = shorter && previous! > now;
+  // Sin cambios no hace falta llamar a RevenueCat: `previous` se guarda solo después de darlo.
+  const same = !revoke && active !== null && previous !== null && active.getTime() === previous.getTime();
+  return { revoke, grantUntil: same ? null : active };
 }
 
 // ───────────── Mercado Pago ─────────────

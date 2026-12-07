@@ -155,21 +155,39 @@ export async function reversePayment(
   }
   const until = await syncAccess(db, pay.app as App, pay.user_id, a.now);
   if (pay.subscription_id) {
-    const { data: sub, error } = await db.from('web_subscriptions').select('id, external_id, status').eq('id', pay.subscription_id).maybeSingle();
+    const { data: sub, error } = await db.from('web_subscriptions').select('id, external_id').eq('id', pay.subscription_id).maybeSingle();
     if (error) throw error;
     if (sub) {
-      if (a.channel === 'mercadopago' && sub.status !== 'cancelled') {
-        await mp(`/preapproval/${sub.external_id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
-      }
+      // Primero la base: si Mercado Pago falla, el reintento la encuentra ya al día.
       const status = a.channel === 'mercadopago' ? 'cancelled' : a.kind;
       const { error: e2 } = await db
         .from('web_subscriptions')
         .update({ status, access_until: (until ?? a.now).toISOString(), updated_at: a.now.toISOString() })
         .eq('id', sub.id);
       if (e2) throw e2;
+      if (a.channel === 'mercadopago') await cancelPreapproval(String(sub.external_id));
     }
   }
   return { found: true, until };
+}
+
+/**
+ * Cancela una suscripción de Mercado Pago para que no vuelva a cobrar. Mira el
+ * estado antes: si ya está cancelada o terminada no hace nada, y un 4xx de
+ * Mercado Pago (no se puede cancelar) no se reintenta para siempre.
+ */
+async function cancelPreapproval(id: string): Promise<void> {
+  try {
+    const pre = await mp(`/preapproval/${id}`);
+    if (pre.status === 'cancelled' || pre.status === 'finished') return;
+    await mp(`/preapproval/${id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
+  } catch (e) {
+    if (e instanceof MpError && e.status >= 400 && e.status < 500) {
+      console.error(`No se pudo cancelar la suscripción ${id} en Mercado Pago:`, e.message);
+      return;
+    }
+    throw e;
+  }
 }
 
 /**
@@ -181,7 +199,15 @@ export async function restorePayment(db: SupabaseClient, a: { channel: 'mercadop
   if (!pay || pay.status !== 'charged_back') return false;
   const { error } = await db.from('web_payments').update({ status: 'approved', reversed_at: null }).eq('channel', a.channel).eq('payment_id', a.paymentId);
   if (error) throw error;
-  await syncAccess(db, pay.app as App, pay.user_id, a.now);
+  const until = await syncAccess(db, pay.app as App, pay.user_id, a.now);
+  if (pay.subscription_id) {
+    // La suscripción sigue cancelada (no vuelve a cobrar), pero muestra el acceso restituido.
+    const { error: e2 } = await db
+      .from('web_subscriptions')
+      .update({ access_until: (until ?? a.now).toISOString(), updated_at: a.now.toISOString() })
+      .eq('id', pay.subscription_id);
+    if (e2) throw e2;
+  }
   return true;
 }
 
@@ -222,6 +248,12 @@ export async function mp(path: string, init: RequestInit = {}): Promise<Record<s
     headers: { Authorization: `Bearer ${env('MP_ACCESS_TOKEN')}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Mercado Pago ${res.status}: ${JSON.stringify(body)}`);
+  if (!res.ok) throw new MpError(res.status, `Mercado Pago ${res.status}: ${JSON.stringify(body)}`);
   return body as Record<string, unknown>;
+}
+
+export class MpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
 }

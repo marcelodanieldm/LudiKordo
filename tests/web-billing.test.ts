@@ -16,6 +16,9 @@ import {
   mpManifest,
   mpPreapprovalBody,
   mpReversal,
+  mpRestored,
+  MP_CHARGEBACK_TOPICS,
+  retryUnknownReversal,
   nicePrice,
   normalizeCode,
   parseCryptoOrderId,
@@ -215,6 +218,14 @@ test('devoluciones: solo el reembolso total o el contracargo deshacen un cobro',
   assert.equal(mpReversal('refunded'), 'refunded');
   assert.equal(mpReversal('charged_back'), 'charged_back');
   for (const s of ['approved', 'in_mediation', 'cancelled', 'pending', '']) assert.equal(mpReversal(s), null, s);
+  // Contracargo perdido («settled») o en curso deshace; ganado («reimbursed») no, y restituye.
+  assert.equal(mpReversal('charged_back', 'settled'), 'charged_back');
+  assert.equal(mpReversal('charged_back', 'in_process'), 'charged_back');
+  assert.equal(mpReversal('charged_back', 'reimbursed'), null);
+  assert.equal(mpRestored('charged_back', 'reimbursed'), true);
+  assert.equal(mpRestored('approved'), true);
+  for (const [st, d] of [['charged_back', 'settled'], ['refunded', ''], ['pending', '']]) assert.equal(mpRestored(st, d), false, st);
+  assert.ok(MP_CHARGEBACK_TOPICS.includes('chargebacks') && MP_CHARGEBACK_TOPICS.includes('topic_chargebacks_wh'));
   assert.equal(cryptoReversal('refunded'), 'refunded');
   for (const s of ['finished', 'partially_paid', 'failed', 'expired']) assert.equal(cryptoReversal(s), null, s);
 });
@@ -251,4 +262,14 @@ test('RevenueCat: alargar se da; acortar quita y vuelve a dar; sin acceso, solo 
   // Ya vencido: no hay nada que quitar.
   assert.deepEqual(premiumSync(new Date('2026-11-01T00:00:00Z'), null, now), { revoke: false, grantUntil: null });
   assert.deepEqual(premiumSync(later, new Date('2026-11-01T00:00:00Z'), now), { revoke: true, grantUntil: null });
+  // Sin cambios (un aviso repetido) no se llama a RevenueCat.
+  assert.deepEqual(premiumSync(later, new Date(later.getTime()), now), { revoke: false, grantUntil: null });
+});
+
+test('devolución de un cobro que todavía no está anotado: reintenta solo si el cobro es reciente', () => {
+  const now = new Date('2026-12-07T12:00:00Z');
+  assert.equal(retryUnknownReversal(new Date('2026-12-06T12:00:00Z'), now), true);
+  assert.equal(retryUnknownReversal(new Date('2026-11-01T12:00:00Z'), now), false);
+  assert.equal(retryUnknownReversal(null, now), false);
+  assert.equal(retryUnknownReversal(new Date('no es fecha'), now), false);
 });
