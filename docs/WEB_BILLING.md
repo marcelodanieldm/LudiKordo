@@ -38,7 +38,7 @@ Alumno ── site/premium ── inicia sesión con Google (Supabase Auth)
 
 ## 5. Mercado Pago
 1. Tus integraciones → crear aplicación (Suscripciones). Copiar el Access Token de producción.
-2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones». Copiar la clave secreta de la firma.
+2. Webhooks: URL `https://<ref>.supabase.co/functions/v1/mp-webhook`, eventos «Planes y suscripciones» y «Pagos» (con «Pagos» llegan los reembolsos y contracargos). Copiar la clave secreta de la firma.
 
 ## 6. NOWPayments
 1. Cuenta de comercio con verificación; confirmar que te acepta desde Argentina.
@@ -77,7 +77,9 @@ En el panel (`/premium/admin.html`, con una cuenta de la tabla `admins`): precio
 | Pago rechazado | Mercado Pago reintenta; los 3 días de gracia cubren el reintento | Paddle | — (prepago) |
 | Promo | primer cobro con descuento; al terminar los ciclos se vuelve al precio de lista | código en el checkout | precio con descuento |
 | Cancelación | `premium` (POST) — el acceso pagado sigue | enlace del correo de Paddle | no se renueva |
-| Reembolso | a mano: quitar el entitlement en RevenueCat | RevenueCat | a mano |
+| Reembolso o contracargo | `mp-webhook` (pago `refunded`/`charged_back`) resta los meses de ese pago; un contracargo además cancela la suscripción | RevenueCat | `crypto-webhook` (`refunded`) resta los meses |
+
+Cada cobro queda en la tabla `web_payments` (una fila por pago): así un aviso repetido no suma dos veces y una devolución sabe qué meses restar. Para acortar el acceso, el servidor quita los permisos promocionales en RevenueCat y, si queda tiempo pagado, lo vuelve a dar hasta la nueva fecha.
 
 ## Pendientes
 - Confirmar con Google la política de pagos para el modelo multiplataforma (ADR 0011).

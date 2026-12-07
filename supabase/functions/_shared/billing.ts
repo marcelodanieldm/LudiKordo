@@ -164,6 +164,34 @@ export function accessUntil(paidAt: Date, plan: Plan, currentUntil: Date | null,
   return new Date(end.getTime() + graceDays * 86400000);
 }
 
+// ───────────── Devoluciones y contracargos ─────────────
+
+/** Cómo terminó un cobro registrado en `web_payments`. */
+export type PaymentStatus = 'approved' | 'refunded' | 'charged_back';
+
+/** Estados de un pago de Mercado Pago que deshacen el cobro (un reembolso parcial no). */
+export function mpReversal(status: string): 'refunded' | 'charged_back' | null {
+  return status === 'refunded' || status === 'charged_back' ? status : null;
+}
+
+/** NOWPayments avisa «refunded» cuando el comercio devuelve un pago cripto. */
+export function cryptoReversal(status: string): 'refunded' | null {
+  return status === 'refunded' ? 'refunded' : null;
+}
+
+/**
+ * Acceso después de devolver un pago: se resta exactamente lo que ese pago había
+ * sumado en `accessUntil` (sus meses y sus días de gracia). Si no queda acceso,
+ * devuelve null. RevenueCat no acorta un permiso promocional: el servidor quita
+ * todos y, si queda tiempo, vuelve a dar hasta la fecha nueva. (Con fines de mes,
+ * restar meses puede dejar hasta 3 días menos que antes del pago: a favor de no
+ * regalar acceso.)
+ */
+export function accessAfterReversal(currentUntil: Date, plan: Plan, now: Date, graceDays = GRACE_DAYS): Date | null {
+  const until = addMonths(new Date(currentUntil.getTime() - graceDays * 86400000), -PLAN_MONTHS[plan]);
+  return until > now ? until : null;
+}
+
 // ───────────── Mercado Pago ─────────────
 
 /** Suscripción sin plan asociado y con pago pendiente: el alumno paga en el link `init_point`. */

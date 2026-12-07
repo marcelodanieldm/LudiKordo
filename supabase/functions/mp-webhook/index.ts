@@ -3,10 +3,12 @@
  * - subscription_preapproval: cambió el estado de la suscripción (autorizada, pausada, cancelada).
  * - subscription_authorized_payment: hubo un cobro. Si salió aprobado, extiende el acceso
  *   y, cuando se terminan los ciclos de la promo, vuelve el monto al precio de lista.
+ * - payment: cambió un pago. Si se reembolsó o tuvo un contracargo, se deshace
+ *   (se restan sus meses; un contracargo además cancela la suscripción).
  * Se publica sin verificación de JWT (supabase/config.toml): la firma x-signature la reemplaza.
  */
-import { amountForCycle, parseMpReference, verifyMpSignature, type Currency } from '../_shared/billing.ts';
-import { admin, env, json, loadPromo, mp, recordPayment } from '../_shared/server.ts';
+import { amountForCycle, mpReversal, parseMpReference, verifyMpSignature, type Currency } from '../_shared/billing.ts';
+import { admin, env, json, loadPromo, mp, recordPayment, reversePayment } from '../_shared/server.ts';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -56,7 +58,19 @@ Deno.serve(async (req) => {
     const ref = parseMpReference(String(pre.external_reference ?? ''));
     if (!ref || ref.userId !== sub.user_id) return json({ error: 'reference' }, 409);
 
-    const until = await recordPayment(db, { app: ref.app, plan: ref.plan, userId: ref.userId, paidAt: new Date() });
+    const until = await recordPayment(db, {
+      app: ref.app,
+      plan: ref.plan,
+      userId: ref.userId,
+      paidAt: new Date(),
+      channel: 'mercadopago',
+      paymentId: String(payment.id),
+      subscriptionId: sub.id,
+      amount: Number((ap as { transaction_amount?: number }).transaction_amount ?? NaN) || null,
+      currency: sub.currency,
+    });
+    // Ya registrado (el aviso llegó por otro camino): no se suma dos veces.
+    if (!until) return json({ ok: true, duplicate: true });
     const cycles = sub.cycles_paid + 1;
     await db
       .from('web_subscriptions')
@@ -79,6 +93,15 @@ Deno.serve(async (req) => {
       }
     }
     return json({ ok: true, until: until.toISOString() });
+  }
+
+  if (type === 'payment') {
+    // Un cobro de la suscripción que después se reembolsó o tuvo contracargo.
+    const payment = await mp(`/v1/payments/${dataId}`);
+    const kind = mpReversal(String(payment.status ?? ''));
+    if (!kind) return json({ ok: true, status: payment.status ?? null });
+    const result = await reversePayment(db, { channel: 'mercadopago', paymentId: String(payment.id ?? dataId), kind, now: new Date() });
+    return json({ ok: true, ...result, until: result.until?.toISOString() ?? null });
   }
 
   return json({ ignored: type ?? null });

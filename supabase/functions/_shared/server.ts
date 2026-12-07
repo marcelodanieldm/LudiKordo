@@ -4,7 +4,7 @@
  * Este archivo queda fuera del chequeo de tipos del repo (usa Deno).
  */
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { accessUntil, ENTITLEMENT_ID, type App, type Plan } from './billing.ts';
+import { accessAfterReversal, accessUntil, ENTITLEMENT_ID, type App, type Plan } from './billing.ts';
 
 export function env(name: string): string {
   const v = Deno.env.get(name);
@@ -57,11 +57,42 @@ export async function grantPremium(app: App, userId: string, until: Date): Promi
   if (!res.ok) throw new Error(`RevenueCat ${res.status}: ${await res.text()}`);
 }
 
+/** Quita todos los permisos promocionales de Premium en RevenueCat (para acortar o cortar el acceso). */
+export async function revokePremium(app: App, userId: string): Promise<void> {
+  const url = `https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}/entitlements/${ENTITLEMENT_ID}/revoke_promotionals`;
+  const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${revenueCatKey(app)}`, 'Content-Type': 'application/json' } });
+  if (!res.ok) throw new Error(`RevenueCat ${res.status}: ${await res.text()}`);
+}
+
 /**
- * Registra un pago: extiende el acceso de esa persona en esa app, lo guarda y se
- * lo pasa a RevenueCat. Devuelve la nueva fecha.
+ * Registra un pago: lo anota en `web_payments` (una sola vez por pago, aunque el
+ * aviso llegue repetido), extiende el acceso de esa persona en esa app, lo
+ * guarda y se lo pasa a RevenueCat. Devuelve la nueva fecha, o null si ese pago
+ * ya estaba registrado.
  */
-export async function recordPayment(db: SupabaseClient, a: { app: App; plan: Plan; userId: string; paidAt: Date }): Promise<Date> {
+export async function recordPayment(
+  db: SupabaseClient,
+  a: { app: App; plan: Plan; userId: string; paidAt: Date; channel: 'mercadopago' | 'crypto'; paymentId: string; subscriptionId: string; amount: number | null; currency: string },
+): Promise<Date | null> {
+  const { data: inserted, error: ledgerError } = await db
+    .from('web_payments')
+    .upsert(
+      {
+        channel: a.channel,
+        payment_id: a.paymentId,
+        subscription_id: a.subscriptionId,
+        user_id: a.userId,
+        app: a.app,
+        plan: a.plan,
+        amount: a.amount,
+        currency: a.currency,
+        paid_at: a.paidAt.toISOString(),
+      },
+      { onConflict: 'channel,payment_id', ignoreDuplicates: true },
+    )
+    .select('payment_id');
+  if (ledgerError) throw ledgerError;
+  if (!inserted || inserted.length === 0) return null;
   const { data } = await db.from('premium_access').select('access_until').eq('user_id', a.userId).eq('app', a.app).maybeSingle();
   const current = data?.access_until ? new Date(data.access_until) : null;
   const until = accessUntil(a.paidAt, a.plan, current);
@@ -112,4 +143,46 @@ export async function mp(path: string, init: RequestInit = {}): Promise<Record<s
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Mercado Pago ${res.status}: ${JSON.stringify(body)}`);
   return body as Record<string, unknown>;
+}
+
+/**
+ * Deshace un pago devuelto (reembolso o contracargo): lo marca en
+ * `web_payments`, resta sus meses del acceso y actualiza RevenueCat (quita los
+ * permisos promocionales y, si queda acceso pagado, lo vuelve a dar hasta la
+ * nueva fecha). Un contracargo de Mercado Pago además cancela la suscripción,
+ * para que no se vuelva a cobrar a esa tarjeta. Idempotente.
+ */
+export async function reversePayment(
+  db: SupabaseClient,
+  a: { channel: 'mercadopago' | 'crypto'; paymentId: string; kind: 'refunded' | 'charged_back'; now: Date },
+): Promise<{ reversed: boolean; until: Date | null }> {
+  const { data: rows, error } = await db
+    .from('web_payments')
+    .update({ status: a.kind, reversed_at: a.now.toISOString() })
+    .eq('channel', a.channel)
+    .eq('payment_id', a.paymentId)
+    .eq('status', 'approved')
+    .select('*');
+  if (error) throw error;
+  const pay = rows?.[0];
+  if (!pay) return { reversed: false, until: null };
+
+  const { data: access } = await db.from('premium_access').select('access_until').eq('user_id', pay.user_id).eq('app', pay.app).maybeSingle();
+  const current = access?.access_until ? new Date(access.access_until) : a.now;
+  const until = accessAfterReversal(current, pay.plan as Plan, a.now);
+  await db
+    .from('premium_access')
+    .upsert({ user_id: pay.user_id, app: pay.app, access_until: (until ?? a.now).toISOString(), updated_at: a.now.toISOString() });
+  await revokePremium(pay.app as App, pay.user_id);
+  if (until) await grantPremium(pay.app as App, pay.user_id, until);
+
+  const { data: sub } = await db.from('web_subscriptions').select('id, external_id').eq('id', pay.subscription_id).maybeSingle();
+  if (sub) {
+    const status = a.channel === 'mercadopago' && a.kind === 'charged_back' ? 'cancelled' : a.kind;
+    await db.from('web_subscriptions').update({ status, access_until: until?.toISOString() ?? a.now.toISOString(), updated_at: a.now.toISOString() }).eq('id', sub.id);
+    if (a.channel === 'mercadopago' && a.kind === 'charged_back') {
+      await mp(`/preapproval/${sub.external_id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
+    }
+  }
+  return { reversed: true, until };
 }

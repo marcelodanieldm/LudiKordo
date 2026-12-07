@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import {
+  accessAfterReversal,
   accessUntil,
   addMonths,
   amountForCycle,
@@ -9,10 +10,12 @@ import {
   checkPromo,
   cryptoOrderId,
   cryptoPaid,
+  cryptoReversal,
   discounted,
   isOffered,
   mpManifest,
   mpPreapprovalBody,
+  mpReversal,
   nicePrice,
   normalizeCode,
   parseCryptoOrderId,
@@ -205,4 +208,24 @@ test('la web usa las mismas reglas que el servidor (site/premium/rules.js)', asy
     assert.deepEqual(web.promoErrors(bad), server.promoErrors(bad));
   }
   assert.equal(web.normalizeCode(' a-b c '), server.normalizeCode(' a-b c '));
+});
+
+test('devoluciones: solo el reembolso total o el contracargo deshacen un cobro', () => {
+  assert.equal(mpReversal('refunded'), 'refunded');
+  assert.equal(mpReversal('charged_back'), 'charged_back');
+  for (const s of ['approved', 'in_mediation', 'cancelled', 'pending', '']) assert.equal(mpReversal(s), null, s);
+  assert.equal(cryptoReversal('refunded'), 'refunded');
+  for (const s of ['finished', 'partially_paid', 'failed', 'expired']) assert.equal(cryptoReversal(s), null, s);
+});
+
+test('devoluciones: se restan los meses de ese pago; sin acceso pagado restante, se corta', () => {
+  const now = new Date('2026-12-07T12:00:00Z');
+  // Pagó un año hoy: al devolverlo no le queda nada (ni los días de gracia de ese pago).
+  assert.equal(accessAfterReversal(accessUntil(now, 'anual', null), 'anual', now), null);
+  // Con dos semestres pagados, devolver uno deja el otro.
+  const two = accessUntil(now, 'semestral', accessUntil(now, 'semestral', null));
+  const one = accessAfterReversal(two, 'semestral', now)!;
+  assert.equal(one.toISOString(), accessUntil(now, 'semestral', null).toISOString());
+  // Si el acceso ya estaba por vencer, devolver el pago lo corta ya.
+  assert.equal(accessAfterReversal(new Date('2027-01-01T00:00:00Z'), 'semestral', now), null);
 });

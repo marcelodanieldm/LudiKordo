@@ -1,10 +1,11 @@
 /**
  * POST /crypto-webhook — avisos (IPN) de NOWPayments. Cuando un pago queda
  * «finished», da Premium por 6 o 12 meses (prepago) sumados a lo que quede.
+ * Si después se devuelve («refunded»), se restan esos meses.
  * Se publica sin verificación de JWT: la firma x-nowpayments-sig la reemplaza.
  */
-import { cryptoPaid, parseCryptoOrderId, verifyNowPayments } from '../_shared/billing.ts';
-import { admin, env, json, recordPayment } from '../_shared/server.ts';
+import { cryptoPaid, cryptoReversal, parseCryptoOrderId, verifyNowPayments } from '../_shared/billing.ts';
+import { admin, env, json, recordPayment, reversePayment } from '../_shared/server.ts';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -21,6 +22,11 @@ Deno.serve(async (req) => {
   if (!sub || sub.user_id !== order.userId) return json({ error: 'unknown_order' }, 404);
 
   const status = String(body.payment_status ?? '');
+  const reversal = cryptoReversal(status);
+  if (reversal) {
+    const result = await reversePayment(db, { channel: 'crypto', paymentId: String(body.payment_id ?? ''), kind: reversal, now: new Date() });
+    return json({ ok: true, ...result, until: result.until?.toISOString() ?? null });
+  }
   if (!cryptoPaid(status)) {
     if (sub.status !== 'paid') await db.from('web_subscriptions').update({ status, updated_at: new Date().toISOString() }).eq('id', sub.id);
     return json({ ok: true, status });
@@ -28,7 +34,18 @@ Deno.serve(async (req) => {
   // NOWPayments reintenta los avisos: un pedido se paga una sola vez.
   if (sub.status === 'paid') return json({ ok: true, duplicate: true });
 
-  const until = await recordPayment(db, { app: order.app, plan: order.plan, userId: order.userId, paidAt: new Date() });
+  const until = await recordPayment(db, {
+    app: order.app,
+    plan: order.plan,
+    userId: order.userId,
+    paidAt: new Date(),
+    channel: 'crypto',
+    paymentId: String(body.payment_id ?? orderId),
+    subscriptionId: sub.id,
+    amount: Number(body.price_amount ?? NaN) || null,
+    currency: sub.currency,
+  });
+  if (!until) return json({ ok: true, duplicate: true });
   await db
     .from('web_subscriptions')
     .update({
