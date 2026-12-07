@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASS_LEVEL2_LESSONS, GROOVE_21, NATURALS } from '../src/content/bass/level2';
+import { BASS_LEVEL2_LESSONS, GROOVE_21, GROOVE_24, LINE_23, NATURALS, SHAPES } from '../src/content/bass/level2';
 import { BASS_LEVELS } from '../src/content/curriculum';
 import { midiAt } from '../src/music/notes';
 import { isRest, scoreBarsComplete, totalBeats } from '../src/music/staff';
@@ -12,7 +12,7 @@ const pc = (s: 'E' | 'A' | 'D' | 'G', f: number) => midiAt(s, f) % 12;
 
 test('nivel 2 del bajo: los módulos escritos tienen todas sus lecciones', () => {
   const level = BASS_LEVELS.find((l) => l.id === 2)!;
-  for (const id of ['2.1', '2.2']) {
+  for (const id of ['2.1', '2.2', '2.3', '2.4']) {
     const mod = level.modules.find((m) => m.id === id)!;
     for (let i = 1; i <= mod.lessonCount; i++) assert.ok(L[`${id}.${i}`], `${id}.${i}`);
   }
@@ -87,4 +87,58 @@ test('nivel 2: los ejercicios sin tempo no repiten la misma nota seguida', () =>
       e.notes.forEach((x, i) => i > 0 && assert.notDeepEqual(x, e.notes[i - 1], e.id));
     }
   }
+});
+
+const midiOf = (e: ScoreEvent) => (isRest(e) ? -1 : midiAt(e.string as 'E' | 'A' | 'D' | 'G', e.fret));
+/** Nota que suena en el primer pulso de cada compás. */
+function downbeats(score: ScoreEvent[]): number[] {
+  const out: number[] = [];
+  let at = 0;
+  for (const e of score) {
+    if (at % 4 === 0) out.push(midiOf(e) % 12);
+    at += e.beats;
+  }
+  return out;
+}
+
+test('2.3: quinta, octava y quinta de abajo de cada acorde; la raíz cae en el 1', () => {
+  const roots: Record<string, number> = { C: 0, G: 7, Am: 9, F: 5 };
+  for (const [name, sh] of Object.entries(SHAPES)) {
+    const r = midiOf(sh.root);
+    assert.equal(r % 12, roots[name], `${name}: raíz`);
+    assert.equal(midiOf(sh.fifth), r + 7, `${name}: quinta`);
+    assert.equal(midiOf(sh.octave), r + 12, `${name}: octava`);
+    if ('fifthBelow' in sh) assert.equal(midiOf(sh.fifthBelow), r - 5, `${name}: quinta de abajo`);
+  }
+  assert.ok(scoreBarsComplete(LINE_23));
+  assert.deepEqual(downbeats(LINE_23), [0, 9, 5, 7]);
+  // Todas las notas de la línea son raíz, quinta u octava del acorde de su compás.
+  const chordPcs = [[0, 7], [9, 4], [5, 0], [7, 2]];
+  let at = 0;
+  for (const e of LINE_23) {
+    const bar = Math.floor(at / 4);
+    assert.ok(chordPcs[bar].includes(midiOf(e) % 12), `compás ${bar + 1}`);
+    at += e.beats;
+  }
+});
+
+test('2.4: notas cortas = corchea + silencio, y el groove cae en raíces', () => {
+  assert.ok(scoreBarsComplete(GROOVE_24));
+  assert.deepEqual(downbeats(GROOVE_24), [9, 9, 5, 7]);
+  for (const id of ['2.4.1', '2.4.2', '2.4.3', '2.4.4']) {
+    for (const c of L[id].cards) if (c.listen) assert.ok(scoreBarsComplete(c.listen.events), `${id}: ${c.titleKey}`);
+    for (const e of L[id].exercises) {
+      if (e.kind === 'playAlong' && e.score) assert.ok(scoreBarsComplete(e.score), e.id);
+      // Las preguntas de oído no muestran la partitura (sería la respuesta).
+      if (e.kind === 'ear') assert.ok(!e.example?.show, e.id);
+    }
+  }
+  // Cada silencio de corchea de 2.4.1 viene justo después de una corchea.
+  const play = L['2.4.1'].exercises.find((e) => e.id === '2.4.1-play');
+  assert.ok(play && play.kind === 'playAlong' && play.score);
+  play.score.forEach((e, i) => isRest(e) && assert.ok(i > 0 && !isRest(play.score![i - 1]) && play.score![i - 1].beats === 0.5));
+});
+
+test('nivel 2: ninguna pregunta de oído muestra la partitura', () => {
+  for (const lesson of Object.values(L)) for (const e of lesson.exercises) if (e.kind === 'ear') assert.ok(!e.example?.show, e.id);
 });
