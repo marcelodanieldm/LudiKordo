@@ -71,7 +71,8 @@ test('2.2: notas naturales, sostenidos y la misma nota en dos cuerdas', () => {
   const play = L['2.2.4'].exercises.find((e) => e.id === '2.2.4-play');
   assert.ok(play && play.kind === 'playAlong');
   for (let i = 0; i < play.notes.length; i += 2) {
-    const [a, b] = [play.notes[i], play.notes[i + 1]];
+    const a = play.notes[i];
+    const b = play.notes[i + 1];
     assert.equal(midiAt(a.string, a.fret), midiAt(b.string, b.fret), `${a.string}${a.fret} = ${b.string}${b.fret}`);
   }
   // 2.2.5: raíces de C – G – Am – F.
