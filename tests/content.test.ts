@@ -328,3 +328,28 @@ test('las lecciones del bajo usan solo sus 4 cuerdas (E A D G)', () => {
     }
   }
 });
+
+test('módulo 2.1: corcheas y silencios en compases completos, a 80 bpm o menos', async () => {
+  const { lessonIdsOf } = await import('../src/content/curriculum');
+  const { scoreBarsComplete, isRest } = await import('../src/music/staff');
+  const { KORDI_GROOVE_2, GROOVE_2_CHORDS } = await import('../src/content/lessons21');
+  const mod = LEVELS[1].modules.find((m) => m.id === '2.1')!;
+  for (const id of lessonIdsOf(mod)) {
+    const lesson = LESSONS[id];
+    assert.ok(lesson, `falta la lección ${id}`);
+    for (const ex of lesson.exercises) {
+      if (ex.kind !== 'playAlong') continue;
+      assert.ok(ex.score && scoreBarsComplete(ex.score), `${ex.id}: compases incompletos`);
+      // `notes` son las notas de la partitura, sin silencios.
+      assert.deepEqual(ex.notes, ex.score.flatMap((e) => (isRest(e) ? [] : [{ string: e.string, fret: e.fret }])), ex.id);
+      // Con corcheas, el detector llega hasta 80 bpm.
+      if (ex.score.some((e) => e.beats === 0.5)) assert.ok(Math.max(ex.bpm ?? 0, ...(ex.tempoSteps ?? [])) <= 80, ex.id);
+    }
+    for (const card of lesson.cards) if (card.listen) assert.ok(scoreBarsComplete(card.listen.events), `${id}: ${card.titleKey}`);
+  }
+  // Kordi Groove 2: 8 compases sobre I–IV–V en La, todo en cuerdas al aire.
+  const beats = KORDI_GROOVE_2.reduce((a, e) => a + e.beats, 0);
+  assert.equal(beats, 32);
+  assert.deepEqual([...new Set(GROOVE_2_CHORDS)].sort(), ['A', 'D', 'E']);
+  for (const e of KORDI_GROOVE_2) if (!isRest(e)) assert.equal(e.fret, 0);
+});

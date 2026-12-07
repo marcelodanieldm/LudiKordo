@@ -5,6 +5,7 @@
 import { LEFT_GUIDE, RIGHT_GUIDE, spiderHands, withChordHandsAll } from './hands';
 import type { FigureMotion, Lesson, MotionStep } from './types';
 import { LESSONS_2_6 } from './lessons26';
+import { LESSONS_2_1 } from './lessons21';
 import { midiToFreq } from '../music/notes';
 import { IS_GUITAR, IS_NYLON } from '../instruments/current';
 import { NYLON_LESSONS } from './nylon/lessons';
@@ -1249,6 +1250,7 @@ const l125: Lesson = {
 };
 
 export const BASS_LESSONS: Record<string, Lesson> = {
+  ...Object.fromEntries(LESSONS_2_1.map((l) => [l.id, l])),
   ...Object.fromEntries(LESSONS_2_6.map((l) => [l.id, l])),
   [l111.id]: l111,
   [l112.id]: l112,
