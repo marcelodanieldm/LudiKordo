@@ -72,7 +72,20 @@ Deno.serve(async (req) => {
     .not('status', 'in', '(paid,refunded)')
     .select('id');
   if (error) throw error;
-  if (!claimed || claimed.length === 0) return json({ ok: true, duplicate: true, until: until?.toISOString() ?? null });
-  if (sub.promo_code) await db.rpc('redeem_promo', { p_code: sub.promo_code });
+  if (!claimed || claimed.length === 0) {
+    // Otro aviso ganó. Si fue una devolución que llegó mientras se anotaba el cobro,
+    // no lo encontró: se deshace acá.
+    const { data: now2, error: e2 } = await db.from('web_subscriptions').select('status').eq('id', sub.id).maybeSingle();
+    if (e2) throw e2;
+    if (now2?.status === 'refunded') {
+      const result = await reversePayment(db, { channel: 'crypto', paymentId, kind: 'refunded', now: new Date() });
+      return json({ ok: true, reversed: true, until: result.until?.toISOString() ?? null });
+    }
+    return json({ ok: true, duplicate: true, until: until?.toISOString() ?? null });
+  }
+  if (sub.promo_code) {
+    const { error: e3 } = await db.rpc('redeem_promo', { p_code: sub.promo_code });
+    if (e3) console.error(`No se pudo contar el canje de ${sub.promo_code}:`, e3.message);
+  }
   return json({ ok: true, until: until?.toISOString() ?? null });
 });

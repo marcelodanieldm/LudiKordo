@@ -185,17 +185,6 @@ export function mpRestored(status: string, detail = ''): boolean {
 /** Tipos con que Mercado Pago avisa de un contracargo (panel nuevo y anterior). */
 export const MP_CHARGEBACK_TOPICS: readonly string[] = ['chargebacks', 'topic_chargebacks_wh'];
 
-/**
- * Una devolución de un cobro que todavía no está en el registro: si el cobro es
- * reciente, puede que su aviso de pago no haya llegado; se pide reintento (5xx)
- * para no perder la devolución. Si es viejo, es anterior al registro y se resuelve a mano.
- */
-export const UNKNOWN_REVERSAL_RETRY_MS = 3 * 24 * 60 * 60 * 1000;
-export function retryUnknownReversal(paymentCreatedAt: Date | null, now: Date): boolean {
-  if (!paymentCreatedAt || Number.isNaN(paymentCreatedAt.getTime())) return false;
-  return now.getTime() - paymentCreatedAt.getTime() < UNKNOWN_REVERSAL_RETRY_MS;
-}
-
 /** NOWPayments avisa «refunded» cuando el comercio devuelve un pago cripto. */
 export function cryptoReversal(status: string): 'refunded' | null {
   return status === 'refunded' ? 'refunded' : null;

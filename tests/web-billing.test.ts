@@ -18,7 +18,6 @@ import {
   mpReversal,
   mpRestored,
   MP_CHARGEBACK_TOPICS,
-  retryUnknownReversal,
   nicePrice,
   normalizeCode,
   parseCryptoOrderId,
@@ -266,10 +265,3 @@ test('RevenueCat: alargar se da; acortar quita y vuelve a dar; sin acceso, solo 
   assert.deepEqual(premiumSync(later, new Date(later.getTime()), now), { revoke: false, grantUntil: null });
 });
 
-test('devolución de un cobro que todavía no está anotado: reintenta solo si el cobro es reciente', () => {
-  const now = new Date('2026-12-07T12:00:00Z');
-  assert.equal(retryUnknownReversal(new Date('2026-12-06T12:00:00Z'), now), true);
-  assert.equal(retryUnknownReversal(new Date('2026-11-01T12:00:00Z'), now), false);
-  assert.equal(retryUnknownReversal(null, now), false);
-  assert.equal(retryUnknownReversal(new Date('no es fecha'), now), false);
-});

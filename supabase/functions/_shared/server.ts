@@ -176,7 +176,7 @@ export async function reversePayment(
  * estado antes: si ya está cancelada o terminada no hace nada, y un 4xx de
  * Mercado Pago (no se puede cancelar) no se reintenta para siempre.
  */
-async function cancelPreapproval(id: string): Promise<void> {
+export async function cancelPreapproval(id: string): Promise<void> {
   try {
     const pre = await mp(`/preapproval/${id}`);
     if (pre.status === 'cancelled' || pre.status === 'finished') return;

@@ -85,9 +85,9 @@ Cada cobro queda en la tabla `web_payments` (una fila por pago) y el acceso se *
 - RevenueCat no acorta un permiso promocional: para acortar, el servidor quita **todos** los promocionales de `premium` y vuelve a dar hasta la fecha nueva (hay unos segundos sin Premium). Las compras de Google Play y Paddle no se tocan. Si alguna vez se regala Premium a mano desde RevenueCat, un reembolso posterior de esa persona lo quitaría: conviene darlo cargando el período en el registro.
 - Un reembolso **parcial** de Mercado Pago no recorta nada; si después se completa, el período se descuenta entero.
 - Lo que alguien tenía antes de la migración del registro queda como punto de partida (`legacy_until`) y sus reembolsos se resuelven a mano.
-- Si una devolución de Mercado Pago llega antes que el aviso de su cobro (cobro de menos de 3 días), `mp-webhook` responde 503 y Mercado Pago la reintenta; si el cobro es más viejo, se trata como anterior al registro.
+- Si una devolución llega antes de que su cobro quede anotado, no se pierde: el aviso del cobro vuelve a mirar el estado del pago antes de dar acceso (y, en Mercado Pago, un cobro ya devuelto cancela la suscripción).
 - Cancelar la suscripción en Mercado Pago mira antes su estado: si ya está cancelada o terminada no hace nada, y un error 4xx queda en el log sin reintentos.
-- Dos avisos del mismo cobro al mismo tiempo suman un solo ciclo y canjean la promo una sola vez.
+- Dos avisos del mismo cobro al mismo tiempo suman un solo ciclo y canjean la promo una sola vez. El cambio de monto al terminar la promo se vuelve a intentar en cada aviso repetido hasta que queda bien.
 
 ## Pendientes
 - Confirmar con Google la política de pagos para el modelo multiplataforma (ADR 0011).
