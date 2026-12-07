@@ -44,7 +44,7 @@ Cada lección mantiene sus 4 pasos (Mira, Entiende, Practica sin bajo, Practica 
 | | 1.3 Mano izquierda | 5 ✅ | Un dedo por traste, sin tensión |
 | | 1.4 Tablatura y pulso | 5 ✅ | Leer tablatura a tempo |
 | | 1.5 Primeras líneas | 5 ✅ | Líneas completas sobre una base |
-| 2 · Ritmo y groove (sem. 7–16) | 2.1 Corcheas y silencios | 5 | |
+| 2 · Ritmo y groove (sem. 7–16) | **2.1 Corcheas y silencios** | 5 ✅ | Corchea, negras y corcheas, silencios, notas en la «y» y Kordi Groove 2 (I–IV–V en La) |
 | | 2.2 Notas en las cuerdas E y A | 5 | |
 | | 2.3 Raíz, quinta y octava | 5 | |
 | | 2.4 Apagado y articulación | 4 | |
