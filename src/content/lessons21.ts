@@ -50,8 +50,10 @@ const grooveBar = (s: S) => [e(s, 0), e(s, 0), rest(0.5), e(s, 0), n(s, 0), rest
 export const GROOVE_2_CHORDS: S[] = ['A', 'A', 'D', 'A', 'E', 'D', 'A'];
 export const KORDI_GROOVE_2: ScoreEvent[] = [...GROOVE_2_CHORDS.flatMap(grooveBar), n('A', 0, 2), rest(2)];
 
-/** i-m en corcheas: la mano que pulsa alterna dos veces por pulso. */
-const IM_EIGHTHS: MotionStep[] = Array.from({ length: 8 }, (_, i) => ({ beats: 0.5, note: { string: 'A', fret: 0 }, finger: i % 2 === 0 ? 'i' : 'm' }));
+/** i-m en corcheas: la mano que pulsa alterna dos veces por pulso (pulgar sobre la Mi, 1.2.2). */
+const IM_EIGHTHS: MotionStep[] = Array.from({ length: 8 }, (_, i) => ({ beats: 0.5, note: { string: 'A', fret: 0 }, finger: i % 2 === 0 ? 'i' : 'm', thumb: 'E' }));
+/** Nota y silencio: el índice pulsa en el 1 y el 3; en el 2 y el 4 el medio se apoya y apaga la cuerda (sin sonido). */
+const PLUCK_AND_MUTE: MotionStep[] = [0, 1, 2, 3].map((i) => (i % 2 === 0 ? { beats: 1, note: { string: 'A', fret: 0 }, finger: 'i', thumb: 'E' } : { beats: 1, finger: 'm', thumb: 'E' }));
 
 // ───────────── Constructores ─────────────
 
@@ -116,7 +118,7 @@ const l212 = lesson('2.1.2', 12, {
 
 const l213 = lesson('2.1.3', 12, {
   sounds: [null, listen([n('E', 0), rest(), n('E', 0), rest()]), null, null],
-  cards: [{ listen: listen([n('E', 0), rest(), n('E', 0), rest(), n('A', 0), n('A', 0), rest(2)]) }, { figure: 'right-hand' }, { listen: listen(REST_LINE) }],
+  cards: [{ listen: listen([n('E', 0), rest(), n('E', 0), rest(), n('A', 0), n('A', 0), rest(2)]) }, { figure: 'right-hand', motion: { bpm: 60, steps: PLUCK_AND_MUTE } }, { listen: listen(REST_LINE) }],
   exercises: [quiz('2.1.3', 'q1', 0), quiz('2.1.3', 'q2', 1, { hint: true }), play('2.1.3', 'play', REST_LINE)],
 });
 
