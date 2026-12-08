@@ -78,14 +78,14 @@ export function Listen({ example, width, testID = 'listen', onProgress }: { exam
 
   const play = () => {
     stop();
-    const { notes, beats, lengthSec } = exampleSchedule(example);
+    const { notes, drums, beats, lengthSec } = exampleSchedule(example);
     handle.current = playSequence(notes, example.click ? { bpm: example.bpm, beats } : undefined, () => {
       // Otro ejemplo empezó a sonar y cortó este.
       handle.current = null;
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       setPlaying(false);
-    }, example.tone);
+    }, example.tone, drums);
     setPlaying(true);
     timer.current = setTimeout(() => {
       handle.current = null;
