@@ -109,7 +109,7 @@ const l314 = lesson('3.1.4', {
   sounds: [null, listen(SEQUENCE_31.slice(0, 8), 66), null, null],
   cards: [
     { listen: listen(SEQUENCE_31.slice(0, 8), 60) },
-    { listen: listen(SEQUENCE_31, 66, { show: 'tab' }) },
+    { listen: listen(SEQUENCE_31, 66) },
   ],
   exercises: [
     quiz('3.1.4', 'q1', ['o1a', 'o1b', 'o1c'], 1, { hint: true }),
