@@ -93,6 +93,8 @@ export interface PlayAlongExercise extends BaseExercise {
   score?: ScoreEvent[];
   /** Pulsos por compás para el dibujo: 3 en 3/4 y 6/8 (criolla). Por defecto, 4. */
   beatsPerBar?: 3 | 4;
+  /** Batería en lugar del clic (bajo 2.5): la cuenta previa sigue con clics. Solo con tempo. */
+  drums?: DrumStyle;
 }
 
 /** Nota de tablatura: cuerda, traste (0 = al aire) y duración en pulsos (4 redonda, 2 blanca, 1 negra). */
@@ -154,6 +156,8 @@ export interface ListenExample {
    * va solo sobre la melodía, como un pedal en la guitarra solista.
    */
   fx?: Fx;
+  /** Batería de fondo (bajo 2.5: tocar con batería). Suena durante todos los compases. */
+  drums?: DrumStyle;
 }
 
 export interface TabReadingExercise extends BaseExercise {

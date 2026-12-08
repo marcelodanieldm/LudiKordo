@@ -8,9 +8,12 @@ import type { ListenExample } from '../content/types';
 import { LISTEN_COUNT_IN, listenSchedule, type ScheduledNote } from './listen';
 import { strumSchedule } from './strum';
 import { applyFx } from './fx';
+import { barBeatsOfStyle, drumSchedule, type DrumHit } from './drums';
 
 export interface ExampleSchedule {
   notes: ScheduledNote[];
+  /** Golpes de batería (vacío si el ejemplo no tiene). */
+  drums: DrumHit[];
   /** Pulsos totales, cuenta previa incluida (para el clic y la duración). */
   beats: number;
   lengthSec: number;
@@ -34,7 +37,8 @@ export function exampleSchedule(ex: ListenExample): ExampleSchedule {
   const beats = bodyBeats + offset;
   // Lo que dure más: los compases o la última nota (con la cola del delay y la reverb).
   const lastEnd = notes.reduce((a, x) => Math.max(a, x.startSec + x.durSec), 0);
-  return { notes, beats, lengthSec: Math.max((beats * 60) / ex.bpm, lastEnd) };
+  const drums = ex.drums ? drumSchedule(ex.drums, Math.ceil(bodyBeats / barBeatsOfStyle(ex.drums)), ex.bpm, offset) : [];
+  return { notes, drums, beats, lengthSec: Math.max((beats * 60) / ex.bpm, lastEnd) };
 }
 
 /**

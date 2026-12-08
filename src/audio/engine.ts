@@ -179,6 +179,8 @@ export function playSequence(
   onInterrupt?: () => void,
   /** Timbre (guitarra: limpio, crunch…). Por defecto, el del instrumento. */
   tone?: Tone,
+  /** Batería de fondo (src/music/drums.ts), con tiempos relativos al inicio. */
+  drums: DrumHit[] = [],
 ): SequenceHandle {
   // Un solo ejemplo a la vez: el anterior se corta y se entera.
   stopActiveSequence();
@@ -192,6 +194,7 @@ export function playSequence(
   // Una nota puede traer su propio timbre (corcheas apagadas dentro de un riff con crunch).
   // Ecos, reverb y pista de acompañamiento traen su propio volumen (`level`).
   for (const n of notes) scheduleVoice(c, n.freq, t0 + n.startSec, n.durSec, n.tone ? voiceFor(n.tone, IS_GUITAR, IS_NYLON) : voice, n.level ?? 1, n);
+  for (const d of drums) scheduleDrum(c, d.kind, t0 + d.startSec, d.level);
   let stopped = false;
   const handle = {
     onInterrupt,

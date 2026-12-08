@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Nuevo
+- LudiKordo Bass, nivel 2: módulos 2.1 «Corcheas y silencios» (corchea, cambio de cuerda, silencio de negra, notas en la «y» y un groove de 4 compases) y 2.2 «Notas en las cuerdas Mi y La» (naturales, sostenidos y bemoles, la misma nota en dos cuerdas y raíces de una canción). 10 lecciones en tres idiomas (`src/content/bass/level2.ts`).
+- LudiKordo Bass, nivel 2: módulos 2.3 «Raíz, quinta y octava» (formas en el diapasón, en blancas, en negras y en octavas de corcheas, la quinta de abajo y una línea sobre Do–La menor–Fa–Sol) y 2.4 «Apagado y articulación» (cortar con cada mano, notas largas y cortas y un groove). 9 lecciones con acordes de fondo en los ejemplos.
+- LudiKordo Bass, nivel 2 completo: módulo 2.5 «Tocar con batería» (bombo, espacio para la caja, corcheas con el hi-hat, el groove de 2.4 con soul y una jam) y checkpoint 2 «Groove con batería sin cortes». Los ejemplos y los ejercicios con el bajo pueden sonar con batería (`drums`) en lugar del clic.
 - Cobro web (opción B, ADR 0011), parte 1: backend en Supabase para suscripciones con Mercado Pago en pesos, cripto (USDC/USDT, prepago) y promos con porcentaje, ciclos, vigencia y tope; Paddle en dólares y reales va por RevenueCat. Guía de puesta en marcha en `docs/WEB_BILLING.md`.
 - Cobro web, parte 2: página de suscripción `/premium/` (inicio de sesión con Google, app, plan, país, forma de pago y moneda, código de promo, estado y cancelación) en español, inglés y portugués, y panel `/premium/admin.html` con el seteador de promos y los precios web. Enlace desde la sección de planes del sitio.
 - Cobro web, parte 3: «Iniciar sesión con Google» en Perfil y en el paywall de las tres apps. La cuenta se conecta con RevenueCat, así el Premium pagado en la web aparece en la app y en otros dispositivos. Sin dependencias nuevas: el inicio de sesión se abre en el navegador.
