@@ -71,8 +71,8 @@ export function CartoonPlayer({ lesson }: { lesson: Lesson }) {
   useEffect(() => {
     const sound = sounds?.[scene];
     if (!playing || !sound) return;
-    const { notes, beats } = exampleSchedule(sound);
-    const handle = playSequence(notes, sound.click ? { bpm: sound.bpm, beats } : undefined, undefined, sound.tone);
+    const { notes, drums, beats } = exampleSchedule(sound);
+    const handle = playSequence(notes, sound.click ? { bpm: sound.bpm, beats } : undefined, undefined, sound.tone, drums);
     return () => handle.stop();
   }, [playing, scene, sounds]);
 

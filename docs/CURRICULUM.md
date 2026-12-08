@@ -48,7 +48,7 @@ Cada lección mantiene sus 4 pasos (Mira, Entiende, Practica sin bajo, Practica 
 | | 2.2 Notas en las cuerdas E y A | 5 ✅ | Encontrar cualquier nota natural en las cuerdas Mi y La |
 | | 2.3 Raíz, quinta y octava | 5 ✅ | Armar líneas con raíz, quinta y octava |
 | | 2.4 Apagado y articulación | 4 ✅ | Controlar cuánto dura cada nota |
-| | 2.5 Tocar con batería | 5 | |
+| | 2.5 Tocar con batería | 5 ✅ | Tocar junto a una batería sin perder el pulso (batería dentro de la lección) |
 | | **2.6 Pentagrama y clave de fa** | 5 ✅ | Leer y escribir en pentagrama lo que ya se toca en tablatura |
 | 3 · Armonía (sem. 17–27) | 3.1 Escala mayor · 3.2 Tríadas · 3.3 Pentatónicas · 3.4 Progresiones y cifrado · 3.5 Semicorcheas y síncopa | 25 | |
 | | **3.6 Inversiones** | 4 | Inversiones para que la línea avance por notas cercanas |

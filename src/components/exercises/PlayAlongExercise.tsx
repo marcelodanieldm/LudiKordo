@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Button, Stars } from '../ui';
 import { colors, radius, fonts } from '../../theme';
 import { listenNotes, listenPitch, requestMic, type Listener, type MicStatus } from '../../audio/mic';
-import { nowMs, startMetronome, stopActiveSequence, type MetronomeHandle } from '../../audio/engine';
+import { nowMs, startJam, startMetronome, stopActiveSequence, type MetronomeHandle } from '../../audio/engine';
+import { barBeatsOfStyle, drumSchedule } from '../../music/drums';
 import { centsOff, midiAt, noteName, type Locale } from '../../music/notes';
 import { noteIndexAt, PITCH_TOLERANCE_CENTS, scorePlayAlong, starsFor, type DetectedNote } from '../../music/scoring';
 import { TabStaff } from '../TabStaff';
@@ -99,7 +100,7 @@ export function PlayAlongExercise({
   const asTab = exercise.notes.some((n) => (n.beats ?? 1) !== 1);
   const label = (midi: number) => noteName(midi, i18n.language as Locale, notation);
   // El ejemplo de la explicación: el mismo ejercicio, sintetizado (con clic si tiene tempo).
-  const example: ListenExample = { events, bpm: exercise.bpm ?? 60, click: exercise.bpm !== null, beatsPerBar: exercise.beatsPerBar };
+  const example: ListenExample = { events, bpm: exercise.bpm ?? 60, click: exercise.bpm !== null, beatsPerBar: exercise.beatsPerBar, ...(exercise.drums ? { drums: exercise.drums } : {}) };
   // Qué dedo pisa cada nota y cómo toca la otra mano (tarjeta «Cómo se hace»).
   const hands = useMemo(() => handPlan(exercise.notes, HAND_INSTRUMENT, exercise.score, FINGERINGS[HAND_INSTRUMENT][exercise.id]), [exercise]);
   /** Pone nombre, cuerda y traste a la nota de la que habla un consejo. */
@@ -179,9 +180,19 @@ export function PlayAlongExercise({
       return;
     }
 
-    // Con tempo: metrónomo con cuenta de 4 y escucha de ataques.
+    // Con tempo: metrónomo (o batería, en 2.5) con cuenta de 4 y escucha de ataques.
+    // La app compara cada nota con la esperada; lo que oye de la batería no cuenta.
     const detected: DetectedNote[] = [];
-    metro.current = startMetronome(bpm, totalBeats);
+    metro.current = exercise.drums
+      ? startJam({
+          notes: [],
+          drums: drumSchedule(exercise.drums, Math.ceil(totalBeats / barBeatsOfStyle(exercise.drums)), bpm, 4),
+          bpm,
+          countIn: 4,
+          bodyBeats: totalBeats,
+          beatsPerBar: exercise.beatsPerBar ?? 4,
+        })
+      : startMetronome(bpm, totalBeats);
     const startMs = metro.current.startMs;
     listener.current = await listenNotes((n) => detected.push(n));
     // Si la pantalla se cerró durante la espera, la limpieza ya corrió: apagar lo que llegó tarde.
