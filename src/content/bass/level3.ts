@@ -80,7 +80,7 @@ const l312 = lesson('3.1.2', {
   sounds: [null, null, listen([q(deg(1)), q(deg(3)), q(deg(5)), q(deg(8))], 66), null],
   cards: [
     { listen: listen(C_MAJOR.map((p) => q(p)), 66, { noteNames: true }) },
-    { listen: withChords([q(deg(1), 2), q(deg(5), 2), q(deg(4), 2), q(deg(5), 2)], ['C', 'G'], 66, 'staff') },
+    { listen: withChords([q(deg(1), 2), q(deg(5), 2), q(deg(5), 2), q(deg(7), 2)], ['C', 'G'], 66, 'staff') },
   ],
   exercises: [
     quiz('3.1.2', 'q1', ['o1a', 'o1b', 'o1c'], 1, { hint: true }),

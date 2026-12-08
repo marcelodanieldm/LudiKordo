@@ -50,7 +50,8 @@ Cada lección mantiene sus 4 pasos (Mira, Entiende, Practica sin bajo, Practica 
 | | 2.4 Apagado y articulación | 4 ✅ | Controlar cuánto dura cada nota |
 | | 2.5 Tocar con batería | 5 ✅ | Tocar junto a una batería sin perder el pulso (batería dentro de la lección) |
 | | **2.6 Pentagrama y clave de fa** | 5 ✅ | Leer y escribir en pentagrama lo que ya se toca en tablatura |
-| 3 · Armonía (sem. 17–27) | 3.1 Escala mayor · 3.2 Tríadas · 3.3 Pentatónicas · 3.4 Progresiones y cifrado · 3.5 Semicorcheas y síncopa | 25 | |
+| 3 · Armonía (sem. 17–27) | **3.1 Escala mayor** | 5 ✅ | Fórmula T T S T T T S, grados, mover la forma (Do, Sol, La), secuencias y una línea con la escala |
+| | 3.2 Tríadas · 3.3 Pentatónicas · 3.4 Progresiones y cifrado · 3.5 Semicorcheas y síncopa | 20 | |
 | | **3.6 Inversiones** | 4 | Inversiones para que la línea avance por notas cercanas |
 | 4 · Técnica y estilos (sem. 28–45) | 4.1 Ligados y ghost notes · 4.2 Rock y pop · 4.3 Funk y slap inicial · 4.4 Walking blues · 4.5 Ritmos latinos y brasileños | 25 | |
 | | **4.6 Reggae y soul** | 5 | Dinámica, espacio y expresión |

@@ -68,7 +68,7 @@ tests/                    Pruebas de lógica (node:test + tsx)
 | Área | Estado |
 | --- | --- |
 | Curriculum completo (151 lecciones, 3 idiomas) | Hecho: niveles, módulos con objetivo, checkpoints y ejercicios estrella (docs/CURRICULUM.md) |
-| Lecciones redactadas | 30 de 151: nivel 1 completo y el módulo 2.6 (pentagrama) |
+| Lecciones redactadas | 59 de 151: niveles 1 y 2 completos y el módulo 3.1 (escala mayor) |
 | Tipos de ejercicio | 6 de 8: quiz/oído, tocar el ritmo, diapasón virtual, tocar con el bajo, leer tablatura y entrenador de tempo. Seguir la mano y grabarte muestran «próximamente». Los checkpoints de nivel combinan estos tipos (`src/content/checkpoints.ts`) |
 | Detección por micrófono | Hecho: módulo Kotlin + autoevaluación de respaldo. Falta probarlo en teléfonos reales (fase 0) y calibrar la latencia |
 | Afinador y metrónomo | Hechos |
