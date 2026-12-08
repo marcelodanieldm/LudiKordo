@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { A_MAJOR, BASS_LEVEL3_LESSONS, C_MAJOR, G_MAJOR, LINE_31, LINE_31_CHORDS, MAJOR_STEPS, SEQUENCE_31, UP_DOWN } from '../src/content/bass/level3';
 import { BASS_LEVELS } from '../src/content/curriculum';
-import { midiAt } from '../src/music/notes';
+import { midiAt, type StringId } from '../src/music/notes';
 import { isRest, scoreBarsComplete, totalBeats } from '../src/music/staff';
 import type { ScoreEvent } from '../src/content/types';
 
 const L = BASS_LEVEL3_LESSONS;
-type P = { string: 'E' | 'A' | 'D' | 'G'; fret: number };
+type P = { string: StringId; fret: number };
 const midi = (p: P) => midiAt(p.string, p.fret);
 const pcsOf = (scale: P[]) => new Set(scale.map((p) => midi(p) % 12));
 const ROOT: Record<string, number> = { C: 0, F: 5, G: 7, Am: 9 };
